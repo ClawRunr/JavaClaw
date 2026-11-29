@@ -7,6 +7,7 @@ import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.channels.Channel;
 import ai.javaclaw.channels.ChannelMessageReceivedEvent;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -27,12 +28,21 @@ public class WhatsAppChannel implements Channel {
     private final ChannelRegistry channelRegistry;
     private final Agent agent;
     private final ChatCommands chatCommands;
+    private final ChannelApprovals channelApprovals;
 
-    public WhatsAppChannel(WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent, ChatCommands chatCommands) {
+    /** A group's JID ends with this; any other chat is a private one. */
+    private static final String GROUP_SUFFIX = "@g.us";
+
+    /** Approval requests go out as plain text, within WhatsApp's message limit. */
+    private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.plain(4000);
+
+    public WhatsAppChannel(WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent, ChatCommands chatCommands,
+                           ChannelApprovals channelApprovals) {
         this.whatsApp = whatsApp;
         this.channelRegistry = channelRegistry;
         this.agent = agent;
         this.chatCommands = chatCommands;
+        this.channelApprovals = channelApprovals;
     }
 
     @Override
@@ -65,8 +75,19 @@ public class WhatsAppChannel implements Channel {
         channelRegistry.publishMessageReceivedEvent(new WhatsAppChannelMessageReceivedEvent(getName(), message, fromJidId));
         try {
             ConversationKey conversation = ConversationKey.whatsApp(fromJidId);
-            whatsApp.sendMessage(chatCommands.handle(conversation, SessionChannel.WHATSAPP, message).orElseGet(() ->
-                    agent.respondTo(AgentRequest.chat(conversation, SessionChannel.WHATSAPP, message))));
+            // Only a private chat with the owner can be asked to approve a tool call; a group cannot
+            boolean privateChat = fromJidId != null && !fromJidId.toLowerCase().endsWith(GROUP_SUFFIX);
+            ChannelApprovals.Reply reply = channelApprovals
+                    .handleCommand(conversation, SessionChannel.WHATSAPP, message, () -> null, REQUEST_FORMAT)
+                    .or(() -> chatCommands.handle(conversation, SessionChannel.WHATSAPP, message).map(ChannelApprovals.Reply::of))
+                    .orElseGet(() -> {
+                        AgentRequest request = AgentRequest.chat(conversation, SessionChannel.WHATSAPP, message);
+                        return channelApprovals.respond(privateChat ? request.askingTheOwner() : request, REQUEST_FORMAT);
+                    });
+            if (!reply.answer().isBlank()) {
+                whatsApp.sendMessage(reply.answer());
+            }
+            reply.requests().forEach(whatsApp::sendMessage);
         } catch (RuntimeException e) {
             LOGGER.error("Failed to handle WhatsApp message for chat '{}'", fromJidId, e);
         }

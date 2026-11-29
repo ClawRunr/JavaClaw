@@ -1,5 +1,7 @@
 package ai.javaclaw.channels.teams;
 
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
@@ -56,7 +58,8 @@ class TeamsWebhookControllerTest {
         properties.setAllowedUserId(allowedUserId);
         // Most tests send "Bearer t"; lenient, because tests without a Bearer header never reach the validator
         lenient().when(jwtValidator.isValid("t", SERVICE_URL)).thenReturn(true);
-        return new TeamsWebhookController(properties, channelRegistry, agent, new ChatCommands(chatSessions), channel, jwtValidator);
+        return new TeamsWebhookController(properties, channelRegistry, agent, new ChatCommands(chatSessions),
+                new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)), channel, jwtValidator);
     }
 
     // -----------------------------------------------------------------------
@@ -147,23 +150,23 @@ class TeamsWebhookControllerTest {
 
     @Test
     void acceptsMessagesFromTheConfiguredTeamsUserId() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"))).thenReturn("hi!");
+        agentAnswers(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"), _ -> "hi!");
 
         controller(ALLOWED_USER).webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1"));
 
-        verify(agent, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"));
+        verify(agent, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).respondTo(eq(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello").askingTheOwner()), any());
     }
 
     @Test
     void acceptsMessagesFromTheConfiguredEntraObjectId() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"))).thenReturn("hi!");
+        agentAnswers(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"), _ -> "hi!");
         TeamsActivityPayload activity = new TeamsActivityPayload("message", "activity-1", SERVICE_URL, "msteams", "hello",
                 new TeamsActivityPayload.From("29:some-teams-id", "Some User", "AAD-OBJECT-ID"),
                 new TeamsActivityPayload.Conversation("conv-1", "personal"));
 
         controller("aad-object-id").webhook("Bearer t", activity);
 
-        verify(agent, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"));
+        verify(agent, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).respondTo(eq(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello").askingTheOwner()), any());
     }
 
     // -----------------------------------------------------------------------
@@ -194,7 +197,7 @@ class TeamsWebhookControllerTest {
 
     @Test
     void handsTheMessageToTheAgentAndRepliesThroughTheChannel() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"))).thenReturn("hi!");
+        agentAnswers(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"), _ -> "hi!");
         TeamsConversationReference reference = new TeamsConversationReference(SERVICE_URL, "conv-1");
 
         ResponseEntity<Void> response = controller(ALLOWED_USER)
@@ -203,19 +206,19 @@ class TeamsWebhookControllerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(channel).updateConversationReference(reference);
         verify(channelRegistry).publishMessageReceivedEvent(any(TeamsChannelMessageReceivedEvent.class));
-        verify(agent, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"));
+        verify(agent, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).respondTo(eq(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello").askingTheOwner()), any());
         verify(channel, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).sendMessage(reference, "hi!");
     }
 
     @Test
     void repliesToTheConversationTheMessageCameFromEvenWhenAnotherMessageArrivesMeanwhile() throws Exception {
         CountDownLatch secondMessageReceived = new CountDownLatch(1);
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "first"))).thenAnswer(invocation -> {
+        agentAnswers(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "first"), invocation -> {
             // Still busy with the first message while the second one comes in
             secondMessageReceived.await(WAIT_FOR_BACKGROUND_WORK_MILLIS, TimeUnit.MILLISECONDS);
             return "answer-1";
         });
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.teams("conv-2"), SessionChannel.TEAMS, "second"))).thenReturn("answer-2");
+        agentAnswers(AgentRequest.chat(ConversationKey.teams("conv-2"), SessionChannel.TEAMS, "second"), _ -> "answer-2");
         TeamsWebhookController controller = controller(ALLOWED_USER);
 
         controller.webhook("Bearer t", activity("message", ALLOWED_USER, "first", "conv-1"));
@@ -234,8 +237,7 @@ class TeamsWebhookControllerTest {
 
     @Test
     void tellsTheUserWhenTheAgentFailsWithoutExposingTheError() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello")))
-                .thenThrow(new IllegalStateException("provider said: invalid api key sk-123"));
+        agentAnswers(AgentRequest.chat(ConversationKey.teams("conv-1"), SessionChannel.TEAMS, "hello"), _ -> { throw new IllegalStateException("provider said: invalid api key sk-123"); });
 
         controller(ALLOWED_USER).webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1"));
 
@@ -270,5 +272,18 @@ class TeamsWebhookControllerTest {
                 .sendMessage(new TeamsConversationReference(SERVICE_URL, "conv-1"), "Started a new conversation.");
         verify(chatSessions).create(ConversationKey.teams("conv-1"), SessionKind.CHAT, SessionChannel.TEAMS, "Groceries");
         verify(agent, never()).respondTo(any(AgentRequest.class));
+    }
+
+    /**
+     * The agent answers a message in a private chat. There it may ask the owner to approve a tool
+     * call, so the channel takes the streaming call, which reports the answer as events.
+     */
+    private void agentAnswers(AgentRequest request, org.mockito.stubbing.Answer<String> answer) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            java.util.function.Consumer<ai.javaclaw.agent.AgentEvent> events = invocation.getArgument(1);
+            events.accept(new ai.javaclaw.agent.AgentEvent.Token(answer.answer(invocation)));
+            events.accept(new ai.javaclaw.agent.AgentEvent.Done());
+            return null;
+        }).when(agent).respondTo(org.mockito.ArgumentMatchers.eq(request.askingTheOwner()), org.mockito.ArgumentMatchers.any());
     }
 }

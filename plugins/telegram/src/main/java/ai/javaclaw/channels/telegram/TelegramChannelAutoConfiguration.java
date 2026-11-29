@@ -3,6 +3,7 @@ package ai.javaclaw.channels.telegram;
 
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.ChatCommands;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -21,7 +22,8 @@ public class TelegramChannelAutoConfiguration {
                                            @Value("${agent.channels.telegram.username:null}") String allowedUsername,
                                            Agent agent,
                                            ChatCommands chatCommands,
+                                           ChannelApprovals channelApprovals,
                                            ChannelRegistry channelRegistry) {
-        return new TelegramChannel(botToken, allowedUsername, agent, chatCommands, channelRegistry);
+        return new TelegramChannel(botToken, allowedUsername, agent, chatCommands, channelApprovals, channelRegistry);
     }
 }
