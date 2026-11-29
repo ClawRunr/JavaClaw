@@ -9,7 +9,10 @@ import ai.javaclaw.agent.DefaultAgent;
 import ai.javaclaw.agent.PendingToolCall;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.agent.SessionKind;
+import ai.javaclaw.agent.ToolApprovals;
 import ai.javaclaw.agent.ToolThenAnswerModel;
+import ai.javaclaw.tools.MainAgentToolCalling;
+import ai.javaclaw.tools.ToolApprovalSettings;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.session.turn.TurnService;
 import org.springframework.ai.session.DefaultSessionService;
@@ -28,8 +31,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class DynamicToolDiscoveryConfigurationTest {
 
+    private final InMemorySessionRepository repository = InMemorySessionRepository.builder().build();
+    private final SessionService sessions = DefaultSessionService.builder().sessionRepository(repository).build();
+
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-            .withUserConfiguration(DynamicToolDiscoveryConfiguration.class);
+            .withUserConfiguration(DynamicToolDiscoveryConfiguration.class)
+            .withBean(MainAgentToolCalling.class, () -> new MainAgentToolCalling(ToolApprovalSettings.askForEveryTool(),
+                    new ToolApprovals(sessions, new TurnService(sessions))));
 
     @Test
     void whenPropertyIsMissing_defaultsToEnabled() {
@@ -71,12 +79,11 @@ class DynamicToolDiscoveryConfigurationTest {
         contextRunner
                 .withPropertyValues("javaclaw.tools.dynamic-discovery.enabled=true")
                 .run(context -> {
-                    InMemorySessionRepository repository = InMemorySessionRepository.builder().build();
-                    SessionService sessions = DefaultSessionService.builder().sessionRepository(repository).build();
                     ChatSessions chatSessions = new ChatSessions(sessions, repository);
                     WeatherTools tools = new WeatherTools();
                     DefaultAgent agent = ApprovingAgents.agent(new ToolThenAnswerModel("weather", "{\"city\":\"Paris\"}"),
-                            sessions, chatSessions, context.getBean(ToolSearchToolCallingAdvisor.class), tools);
+                            sessions, chatSessions, ToolApprovalSettings.askForEveryTool(),
+                            _ -> context.getBean(ToolSearchToolCallingAdvisor.class), tools);
                     String sessionId = chatSessions.create(ConversationKey.web(), SessionKind.CHAT, SessionChannel.WEB, "Weather");
                     List<AgentEvent> events = new ArrayList<>();
 

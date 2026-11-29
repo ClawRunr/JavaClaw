@@ -42,6 +42,9 @@ public class ToolApprovals {
     /** What the model is told about a call the owner denied. */
     public static final String DENY_MESSAGE = "The user did not approve this action. Do not call it again for this request.";
 
+    /** What the model is told about a call of a tool in {@code agent.approval.deny}. */
+    public static final String BLOCKED_BY_POLICY_MESSAGE = "This tool is blocked by JavaClaw's settings.";
+
     /** What the model is told about a call nobody could be asked about. */
     public static final String NO_ONE_TO_ASK_MESSAGE = "No one could be asked to approve this action here, so it was not run.";
 
@@ -190,6 +193,11 @@ public class ToolApprovals {
             }
         }
         return notRun;
+    }
+
+    /** Logs a call of a tool in the deny list, which was refused without asking. */
+    public void blockedByPolicy(String sessionId, String toolCallKey, String toolName) {
+        log(sessionId, toolCallKey, toolName, ToolApprovalOutcome.DENIED_BY_POLICY);
     }
 
     /** The one place an outcome is logged. */

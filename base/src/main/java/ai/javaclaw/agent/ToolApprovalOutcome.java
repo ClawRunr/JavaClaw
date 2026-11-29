@@ -12,6 +12,9 @@ public enum ToolApprovalOutcome {
     /** The owner sent a new message instead of deciding; it was not run. */
     MOVED_ON("moved_on"),
 
+    /** The tool is in {@code agent.approval.deny}; it was refused without asking. */
+    DENIED_BY_POLICY("denied_by_policy"),
+
     /** Nobody could be asked where the request came from; it was not run. */
     NO_ONE_TO_ASK("no_one_to_ask");
 
