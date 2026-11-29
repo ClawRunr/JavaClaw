@@ -12,6 +12,7 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.model.tool.ToolCallDecision;
 import org.springframework.ai.model.tool.ToolCallDecisions;
 import org.springframework.ai.session.EventFilter;
+import org.springframework.ai.session.Session;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
 import org.springframework.stereotype.Component;
@@ -31,8 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * once each waiting call is decided. A parked turn is kept in the session log, so it survives a
  * restart.
  *
- * <p>Every outcome is logged here, as one INFO line per call: the session, the call's key, the tool
- * and the {@link ToolApprovalOutcome}. Arguments are never logged.
+ * <p>Every outcome is logged here, as one INFO line per call: the session, the call's key, the tool,
+ * the {@link ToolApprovalOutcome} and the channel the session belongs to. Arguments are never logged.
  */
 @Component
 public class ToolApprovals {
@@ -250,9 +251,21 @@ public class ToolApprovals {
         log(sessionId, toolCallKey, toolName, outcome);
     }
 
-    /** The one place an outcome is logged. */
-    private static void log(String sessionId, String toolCallKey, String toolName, ToolApprovalOutcome outcome) {
-        log.info("Tool approval: session={} toolCall={} tool={} outcome={}", sessionId, toolCallKey, toolName, outcome.value());
+    /** The one place an outcome is logged, with the channel the session belongs to. */
+    private void log(String sessionId, String toolCallKey, String toolName, ToolApprovalOutcome outcome) {
+        log.info("Tool approval: session={} toolCall={} tool={} outcome={} channel={}", sessionId, toolCallKey, toolName,
+                outcome.value(), channel(sessionId));
+    }
+
+    /** The channel the session came from, as its metadata names it. */
+    private String channel(String sessionId) {
+        try {
+            Session session = sessionService.findById(sessionId);
+            Object channel = session == null ? null : session.metadata().get(SessionChannel.ATTRIBUTE);
+            return channel == null ? "unknown" : channel.toString();
+        } catch (RuntimeException e) {
+            return "unknown";
+        }
     }
 
     /** The question the session is parked on, or null when it is not parked on tool calls. */

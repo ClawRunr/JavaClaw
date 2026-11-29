@@ -7,6 +7,7 @@ import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.channels.Channel;
 import ai.javaclaw.channels.ChannelMessageReceivedEvent;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.slf4j.Logger;
@@ -44,21 +45,31 @@ public class TelegramChannel implements Channel, SpringLongPollingBot, LongPolli
     private final TelegramClient telegramClient;
     private final Agent agent;
     private final ChatCommands chatCommands;
+    private final ChannelApprovals channelApprovals;
     private final ChannelRegistry channelRegistry;
     private Long chatId;
     /** This bot's user name, looked up once, when a command is first addressed to a bot. */
     private volatile String botUsername;
 
-    public TelegramChannel(String botToken, String allowedUsername, Agent agent, ChatCommands chatCommands, ChannelRegistry channelRegistry) {
-        this(botToken, allowedUsername, new OkHttpTelegramClient(botToken), agent, chatCommands, channelRegistry);
+    /** Telegram's limit on a message's text. */
+    static final int MESSAGE_LIMIT = 4096;
+
+    /** Approval requests go out as plain text, so nothing in them is read as formatting. */
+    private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.plain(MESSAGE_LIMIT);
+
+    public TelegramChannel(String botToken, String allowedUsername, Agent agent, ChatCommands chatCommands,
+                           ChannelApprovals channelApprovals, ChannelRegistry channelRegistry) {
+        this(botToken, allowedUsername, new OkHttpTelegramClient(botToken), agent, chatCommands, channelApprovals, channelRegistry);
     }
 
-    TelegramChannel(String botToken, String allowedUsername, TelegramClient telegramClient, Agent agent, ChatCommands chatCommands, ChannelRegistry channelRegistry) {
+    TelegramChannel(String botToken, String allowedUsername, TelegramClient telegramClient, Agent agent, ChatCommands chatCommands,
+                    ChannelApprovals channelApprovals, ChannelRegistry channelRegistry) {
         this.botToken = botToken;
         this.allowedUsername = normalizeUsername(allowedUsername);
         this.telegramClient = telegramClient;
         this.agent = agent;
         this.chatCommands = chatCommands;
+        this.channelApprovals = channelApprovals;
         this.channelRegistry = channelRegistry;
         channelRegistry.registerChannel(this);
     }
@@ -90,10 +101,31 @@ public class TelegramChannel implements Channel, SpringLongPollingBot, LongPolli
         Integer messageThreadId = requestMessage.getMessageThreadId();
         channelRegistry.publishMessageReceivedEvent(new TelegramChannelMessageReceivedEvent(getName(), messageText, chatId, messageThreadId));
         ConversationKey conversation = ConversationKey.telegram(chatId, messageThreadId);
-        Optional<String> commandReply = chatCommands.handle(conversation, SessionChannel.TELEGRAM, messageText, this::botUsername);
-        String response = commandReply.orElseGet(() ->
-                agent.respondTo(AgentRequest.chat(conversation, SessionChannel.TELEGRAM, messageText)));
-        sendMessage(chatId, messageThreadId, response);
+        // Only a private chat with the owner can be asked to approve a tool call
+        boolean privateChat = requestMessage.getChat() != null && requestMessage.getChat().isUserChat();
+        ChannelApprovals.Reply reply = channelApprovals
+                .handleCommand(conversation, SessionChannel.TELEGRAM, messageText, this::botUsername, REQUEST_FORMAT)
+                .or(() -> chatCommands.handle(conversation, SessionChannel.TELEGRAM, messageText, this::botUsername)
+                        .map(ChannelApprovals.Reply::of))
+                .orElseGet(() -> {
+                    AgentRequest request = AgentRequest.chat(conversation, SessionChannel.TELEGRAM, messageText);
+                    return channelApprovals.respond(privateChat ? request.askingTheOwner() : request, REQUEST_FORMAT);
+                });
+        if (!reply.answer().isBlank()) {
+            sendMessage(chatId, messageThreadId, reply.answer());
+        }
+        for (String approvalRequest : reply.requests()) {
+            sendPlainMessage(chatId, messageThreadId, approvalRequest);
+        }
+    }
+
+    /** Sends text exactly as written, without formatting. */
+    private void sendPlainMessage(long chatId, Integer messageThreadId, String message) {
+        try {
+            telegramClient.execute(SendMessage.builder().chatId(chatId).messageThreadId(messageThreadId).text(message).build());
+        } catch (TelegramApiException e) {
+            throw new RuntimeException("Failed to send an approval request", e);
+        }
     }
 
     @Override

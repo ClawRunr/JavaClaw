@@ -2,6 +2,7 @@ package ai.javaclaw.channels.discord;
 
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.ChatCommands;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.JDABuilder;
@@ -32,8 +33,9 @@ public class DiscordChannelAutoConfiguration {
     public DiscordChannel discordChannel(@Value("${agent.channels.discord.allowed-user}") String allowedUser,
                                          Agent agent,
                                          ChatCommands chatCommands,
+                                         ChannelApprovals channelApprovals,
                                          ChannelRegistry channelRegistry) {
-        return new DiscordChannel(allowedUser, agent, chatCommands, channelRegistry);
+        return new DiscordChannel(allowedUser, agent, chatCommands, channelApprovals, channelRegistry);
     }
 
     /**

@@ -5,6 +5,7 @@ import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,21 +27,26 @@ public class TeamsWebhookController {
     private static final String PERSONAL_CONVERSATION = "personal";
     static final String ERROR_MESSAGE = "Sorry, something went wrong while handling your message.";
 
+    /** Approval requests go out as plain text, within Teams' message limit. */
+    private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.plain(4000);
+
     private final TeamsProperties properties;
     private final ChannelRegistry channelRegistry;
     private final Agent agent;
     private final ChatCommands chatCommands;
+    private final ChannelApprovals channelApprovals;
     private final TeamsChannel channel;
     private final BotFrameworkJwtValidator jwtValidator;
     private final Executor executor;
 
     public TeamsWebhookController(TeamsProperties properties, ChannelRegistry channelRegistry,
-                                  Agent agent, ChatCommands chatCommands, TeamsChannel channel,
-                                  BotFrameworkJwtValidator jwtValidator) {
+                                  Agent agent, ChatCommands chatCommands, ChannelApprovals channelApprovals,
+                                  TeamsChannel channel, BotFrameworkJwtValidator jwtValidator) {
         this.properties = properties;
         this.channelRegistry = channelRegistry;
         this.agent = agent;
         this.chatCommands = chatCommands;
+        this.channelApprovals = channelApprovals;
         this.channel = channel;
         this.jwtValidator = jwtValidator;
         this.executor = Executors.newSingleThreadExecutor(r -> {
@@ -97,9 +103,14 @@ public class TeamsWebhookController {
     private void handleMessage(TeamsConversationReference reference, String text) {
         ConversationKey conversation = ConversationKey.teams(reference.conversationId());
         try {
-            String response = chatCommands.handle(conversation, SessionChannel.TEAMS, text).orElseGet(() ->
-                    agent.respondTo(AgentRequest.chat(conversation, SessionChannel.TEAMS, text)));
-            channel.sendMessage(reference, response);
+            // Only personal chats reach this point, so the owner can be asked to approve a tool call
+            ChannelApprovals.Reply reply = channelApprovals
+                    .handleCommand(conversation, SessionChannel.TEAMS, text, () -> null, REQUEST_FORMAT)
+                    .or(() -> chatCommands.handle(conversation, SessionChannel.TEAMS, text).map(ChannelApprovals.Reply::of))
+                    .orElseGet(() -> channelApprovals.respond(
+                            AgentRequest.chat(conversation, SessionChannel.TEAMS, text).askingTheOwner(), REQUEST_FORMAT));
+            channel.sendMessage(reference, reply.answer());
+            reply.requests().forEach(request -> channel.sendPlainMessage(reference, request));
         } catch (RuntimeException e) {
             LOGGER.error("Failed to handle Teams message for conversation '{}'", conversation, e);
             sendErrorMessage(reference);

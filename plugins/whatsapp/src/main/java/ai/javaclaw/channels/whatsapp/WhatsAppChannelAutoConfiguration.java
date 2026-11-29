@@ -2,6 +2,7 @@ package ai.javaclaw.channels.whatsapp;
 
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.ChatCommands;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import ai.javaclaw.cli.CliRunner;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,7 +32,7 @@ public class WhatsAppChannelAutoConfiguration {
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "agent.channels.whatsapp", name = "enabled", havingValue = "true")
     public WhatsAppChannel whatsAppChannel(WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent,
-                                           ChatCommands chatCommands) {
-        return new WhatsAppChannel(whatsApp, channelRegistry, agent, chatCommands);
+                                           ChatCommands chatCommands, ChannelApprovals channelApprovals) {
+        return new WhatsAppChannel(whatsApp, channelRegistry, agent, chatCommands, channelApprovals);
     }
 }
