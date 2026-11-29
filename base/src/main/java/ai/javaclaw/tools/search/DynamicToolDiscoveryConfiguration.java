@@ -22,8 +22,9 @@ public class DynamicToolDiscoveryConfiguration {
     @Bean
     public ToolSearchToolCallingAdvisor toolSearchToolCallingAdvisor(ToolIndex toolIndex,
                                                                      DynamicToolDiscoveryProperties properties) {
+        // The main agent's manager: with tool search on, every call still needs the owner's confirmation
         return ToolSearchToolCallingAdvisor.builder()
-                .toolCallingManager(ToolCallingManagers.unlimited())
+                .toolCallingManager(ToolCallingManagers.mainAgent())
                 .toolIndex(toolIndex)
                 .maxResults(properties.maxResults())
                 .build();

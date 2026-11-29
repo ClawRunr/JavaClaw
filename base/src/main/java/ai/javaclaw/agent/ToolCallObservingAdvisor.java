@@ -12,10 +12,13 @@ import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.util.StringUtils;
 import reactor.core.publisher.Flux;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,8 +38,13 @@ import java.util.stream.Stream;
  */
 public class ToolCallObservingAdvisor implements CallAdvisor, StreamAdvisor {
 
-    /** Greater than {@link ToolCallingAdvisor#DEFAULT_ORDER}, i.e. inside the tool loop. */
-    public static final int ORDER = ToolCallingAdvisor.DEFAULT_ORDER + 100;
+    /**
+     * Greater than {@link ToolCallingAdvisor#DEFAULT_ORDER}, i.e. inside the tool loop, and greater
+     * than {@link SessionMemoryAdvisor#DEFAULT_ORDER}, i.e. inside the session memory too: a turn
+     * resumed after the owner allowed a call starts with a request that only the memory advisor
+     * fills in, with the result the resume stored.
+     */
+    public static final int ORDER = SessionMemoryAdvisor.DEFAULT_ORDER + 200;
 
     private static final Logger log = LoggerFactory.getLogger(ToolCallObservingAdvisor.class);
 
@@ -47,8 +55,18 @@ public class ToolCallObservingAdvisor implements CallAdvisor, StreamAdvisor {
 
     /** @param events receives each call and result, so a UI can render them; may be a no-op. */
     public ToolCallObservingAdvisor(String conversationId, Consumer<AgentEvent> events) {
+        this(conversationId, events, List.of());
+    }
+
+    /**
+     * @param events  receives each call and result, so a UI can render them; may be a no-op.
+     * @param calling the ids of calls reported before this request whose results it reports: the
+     *                calls the owner allowed, which run when the turn resumes
+     */
+    public ToolCallObservingAdvisor(String conversationId, Consumer<AgentEvent> events, Collection<String> calling) {
         this.conversationId = conversationId;
         this.events = events;
+        this.pending.addAll(calling);
     }
 
     @Override

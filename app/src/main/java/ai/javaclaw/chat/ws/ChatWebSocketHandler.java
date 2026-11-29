@@ -72,6 +72,7 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 case "switchSession" -> chatChannel.switchTo(session, text(payload, "sessionId"));
                 case "viewSession" -> chatChannel.showChannel(session, text(payload, "sessionId"));
                 case "renameSession" -> chatChannel.rename(webSession(payload), text(payload, "title"));
+                case "toolDecision" -> handleToolDecision(payload);
                 default -> log.debug("Ignoring WebChat frame of type {}", type);
             }
         } catch (IllegalArgumentException e) {
@@ -116,6 +117,32 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
                 chatChannel.chat(sessionId, question);
             } catch (RuntimeException ex) {
                 log.warn("Chat request failed in session {}", sessionId, ex);
+                chatChannel.failed(sessionId, genericUserFacingError(ex));
+            }
+        });
+    }
+
+    /**
+     * The owner's Allow or Deny on a tool call a session waits on. The session must be one of the
+     * web conversation's; whether it waits on that call is checked when the decision is made, and
+     * anything else is refused and logged. The answer it resumes runs on its own thread.
+     */
+    private void handleToolDecision(Map<String, Object> payload) {
+        String sessionId = webSession(payload);
+        String toolCallKey = text(payload, "key");
+        boolean allow = switch (text(payload, "decision")) {
+            case "allow" -> true;
+            case "deny" -> false;
+            default -> throw new IllegalArgumentException("Unknown decision " + payload.get("decision"));
+        };
+        concurrentChatExecutor.execute(() -> {
+            try {
+                chatChannel.decide(sessionId, toolCallKey, allow);
+            } catch (IllegalArgumentException ex) {
+                // Not waiting on that call, decided already, or another conversation's session
+                log.warn("Refused WebChat toolDecision request: {}", ex.getMessage());
+            } catch (RuntimeException ex) {
+                log.warn("Tool decision failed in session {}", sessionId, ex);
                 chatChannel.failed(sessionId, genericUserFacingError(ex));
             }
         });

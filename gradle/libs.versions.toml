@@ -13,6 +13,7 @@ bom-spring-modulith = { module = "org.springframework.modulith:spring-modulith-b
 bom-vaadin = { module = "com.vaadin:vaadin-bom", version.ref = "vaadin" }
 vaadin-spring-boot-starter = { module = "com.vaadin:vaadin-spring-boot-starter" }
 spring-ai-agent-utils = { module = "org.springaicommunity:spring-ai-agent-utils", version = "0.9.0" }
+spring-ai-session-turn-advisor = { module = "org.springaicommunity:spring-ai-session-turn-advisor", version = "0.11.0" }
 spring-ai-lucene = { module = "org.apache.lucene:lucene-core", version = "9.12.3" }
 spring-modulith-starter-test = { module = "org.springframework.modulith:spring-modulith-starter-test" }
 archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }

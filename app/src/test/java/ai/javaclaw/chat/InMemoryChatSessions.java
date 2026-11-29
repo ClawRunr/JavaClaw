@@ -2,6 +2,8 @@ package ai.javaclaw.chat;
 
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ChatHistory;
+import ai.javaclaw.agent.ToolApprovals;
+import org.springaicommunity.session.turn.TurnService;
 import ai.javaclaw.agent.ChatSessions;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.InMemorySessionRepository;
@@ -28,6 +30,16 @@ public class InMemoryChatSessions {
     @Bean
     ChatSessions chatSessions(SessionService sessionService, InMemorySessionRepository sessionRepository) {
         return new ChatSessions(sessionService, sessionRepository);
+    }
+
+    @Bean
+    TurnService turnService(SessionService sessionService) {
+        return new TurnService(sessionService);
+    }
+
+    @Bean
+    ToolApprovals toolApprovals(SessionService sessionService, TurnService turnService) {
+        return new ToolApprovals(sessionService, turnService);
     }
 
     @Bean

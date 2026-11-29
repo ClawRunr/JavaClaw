@@ -916,6 +916,11 @@ class ChatMarkdownBrowserTest {
             public <T> T prompt(AgentRequest request, Class<T> result) {
                 return null;
             }
+
+            @Override
+            public void decide(ConversationKey conversation, String sessionId, String toolCallKey, boolean allow,
+                               Consumer<AgentEvent> events) {
+            }
         }
     }
 }
