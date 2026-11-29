@@ -66,7 +66,7 @@ public final class ApprovingAgents {
 
     public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions,
                                      List<ToolCallback> tools) {
-        return agent(ChatClient.builder(model).defaultToolCallbacks(tools), sessionService, chatSessions,
+        return agent(ChatClient.builder(model).defaultTools(tools.toArray()), sessionService, chatSessions,
                 ToolApprovalSettings.askForEveryTool(), grants(), null);
     }
 

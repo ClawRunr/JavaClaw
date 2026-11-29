@@ -1,6 +1,8 @@
 package ai.javaclaw.agent;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.sql.ResultSet;
@@ -10,14 +12,20 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The owner's "Always allow" and "Always deny" decisions: grants that decide every later call of a
  * tool, everywhere, without asking. Kept in the {@code tool_grant} table of the sessions database,
  * created on first use, so they survive a restart. A tool has at most one active grant: a new one
- * revokes the old.
+ * revokes the old, in the same transaction.
+ *
+ * <p>The active grants are also kept in memory, loaded once and updated after each grant or revoke
+ * commits, so deciding a tool call ({@link #active(String)}) never reads the database. JavaClaw runs
+ * as one process, and every change goes through here.
  */
 public class ToolGrants {
 
@@ -66,45 +74,59 @@ public class ToolGrants {
     public record Grant(String id, String tool, Effect effect, Instant createdAt, Instant lastUsedAt, int useCount) {}
 
     private final JdbcClient jdbc;
+    private final TransactionTemplate transactions;
     private final Clock clock;
 
-    /** Creates the table if it is missing. */
+    /** The active grant of each tool that has one, as committed. */
+    private final Map<String, Grant> activeByTool = new ConcurrentHashMap<>();
+
+    /** Creates the table if it is missing, and loads the active grants. */
     public ToolGrants(DataSource dataSource) {
         this(dataSource, Clock.systemUTC());
     }
 
     ToolGrants(DataSource dataSource, Clock clock) {
         this.jdbc = JdbcClient.create(dataSource);
+        this.transactions = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         this.clock = clock;
         jdbc.sql(SCHEMA).update();
+        active().forEach(grant -> activeByTool.put(grant.tool(), grant));
     }
 
-    /** The tool's active grant, if it has one. */
+    /**
+     * The tool's active grant, if it has one, from memory. Its {@link Grant#lastUsedAt()} and
+     * {@link Grant#useCount()} are as they were when it was granted; {@link #active()} has them as
+     * they are now.
+     */
     public Optional<Grant> active(String tool) {
-        return jdbc.sql("SELECT * FROM tool_grant WHERE tool = ? AND revoked_at IS NULL")
-                .param(tool)
-                .query(ToolGrants::grant)
-                .optional();
+        return Optional.ofNullable(activeByTool.get(tool));
     }
 
-    /** Every active grant, by tool. */
+    /** Every active grant, by tool, as the database has it now. */
     public List<Grant> active() {
         return jdbc.sql("SELECT * FROM tool_grant WHERE revoked_at IS NULL ORDER BY tool")
                 .query(ToolGrants::grant)
                 .list();
     }
 
-    /** Grants the tool the effect from now on; its earlier grant, if any, is revoked. */
+    /**
+     * Grants the tool the effect from now on; its earlier grant, if any, is revoked. Both happen in
+     * one transaction: should either fail, the earlier grant stays as it was.
+     */
     public synchronized Grant grant(String tool, Effect effect) {
         Instant now = now();
-        jdbc.sql("UPDATE tool_grant SET revoked_at = ? WHERE tool = ? AND revoked_at IS NULL")
-                .params(Timestamp.from(now), tool)
-                .update();
         String id = UUID.randomUUID().toString();
-        jdbc.sql("INSERT INTO tool_grant (id, tool, effect, source, created_at) VALUES (?, ?, ?, ?, ?)")
-                .params(id, tool, effect.value, effect.source, Timestamp.from(now))
-                .update();
-        return new Grant(id, tool, effect, now, null, 0);
+        Grant grant = transactions.execute(_ -> {
+            jdbc.sql("UPDATE tool_grant SET revoked_at = ? WHERE tool = ? AND revoked_at IS NULL")
+                    .params(Timestamp.from(now), tool)
+                    .update();
+            jdbc.sql("INSERT INTO tool_grant (id, tool, effect, source, created_at) VALUES (?, ?, ?, ?, ?)")
+                    .params(id, tool, effect.value, effect.source, Timestamp.from(now))
+                    .update();
+            return new Grant(id, tool, effect, now, null, 0);
+        });
+        activeByTool.put(tool, grant);
+        return grant;
     }
 
     /** The grant decided a call. */
@@ -119,10 +141,14 @@ public class ToolGrants {
      *
      * @return whether there was an active grant of that id
      */
-    public boolean revoke(String id) {
-        return jdbc.sql("UPDATE tool_grant SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
+    public synchronized boolean revoke(String id) {
+        boolean revoked = jdbc.sql("UPDATE tool_grant SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
                 .params(Timestamp.from(now()), id)
                 .update() == 1;
+        if (revoked) {
+            activeByTool.values().removeIf(grant -> grant.id().equals(id));
+        }
+        return revoked;
     }
 
     /**

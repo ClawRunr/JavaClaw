@@ -125,7 +125,7 @@ public class MainChatClientProvider {
 
             builder.defaultAdvisors(new SimpleLoggerAdvisor())
                     .defaultSystem(p -> p.text(agentPrompt).param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info()))
-                    .defaultToolCallbacks(tools)
+                    .defaultTools(tools.toArray())
                     .defaultAdvisors(toolCallAdvisor)
                     // The turn advisors wrap the tool loop: a call that needs the owner's approval parks
                     // the turn, and a decision resumes it. The memory advisor runs inside the loop, so
