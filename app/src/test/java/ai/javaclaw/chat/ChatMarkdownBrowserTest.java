@@ -3,6 +3,7 @@ package ai.javaclaw.chat;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.AgentEvent;
 import ai.javaclaw.agent.AgentRequest;
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.agent.ChatSessions;
 import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
@@ -918,8 +919,8 @@ class ChatMarkdownBrowserTest {
             }
 
             @Override
-            public void decide(ConversationKey conversation, String sessionId, String toolCallKey, boolean allow,
-                               Consumer<AgentEvent> events) {
+            public void decide(ConversationKey conversation, String sessionId, String toolCallKey, ToolDecision decision,
+                               boolean canGrant, Consumer<AgentEvent> events) {
             }
         }
     }

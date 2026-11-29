@@ -108,7 +108,7 @@ class ToolApprovalSettingsTest {
     @Test
     void anUnknownNameInEitherListIsWarnedAboutAtStartup(CapturedOutput output) {
         MainAgentToolCalling toolCalling = new MainAgentToolCalling(
-                new ToolApprovalSettings(List.of("weather", "Raed"), List.of("Wirte", "forecast")), store.toolApprovals);
+                new ToolApprovalSettings(List.of("weather", "Raed"), List.of("Wirte", "forecast")), store.grants, store.toolApprovals);
 
         assertThat(toolCalling.checkToolNames(List.of("weather", "forecast", "Read", "Write"))).containsExactly("Raed", "Wirte");
         assertThat(output).contains("agent.approval names the tool 'Raed'").contains("agent.approval names the tool 'Wirte'")
@@ -119,7 +119,7 @@ class ToolApprovalSettingsTest {
     void aToolOfASourceThatIsSwitchedOffIsNotWarnedAbout(CapturedOutput output) {
         // Tool search is off here: its tool is not registered, but its class is listed as optional
         MainAgentToolCalling toolCalling = new MainAgentToolCalling(
-                new ToolApprovalSettings(List.of("toolSearchTool"), List.of()), store.toolApprovals);
+                new ToolApprovalSettings(List.of("toolSearchTool"), List.of()), store.grants, store.toolApprovals);
 
         assertThat(toolCalling.checkToolNames(List.of("Read"))).isEmpty();
         assertThat(output).doesNotContain("agent.approval names the tool");

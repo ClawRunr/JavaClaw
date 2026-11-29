@@ -2,7 +2,9 @@ package ai.javaclaw.chat;
 
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ChatHistory;
+import ai.javaclaw.ApprovingAgents;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
 import org.springaicommunity.session.turn.TurnService;
 import ai.javaclaw.agent.ChatSessions;
 import org.springframework.ai.session.DefaultSessionService;
@@ -38,8 +40,13 @@ public class InMemoryChatSessions {
     }
 
     @Bean
-    ToolApprovals toolApprovals(SessionService sessionService, TurnService turnService) {
-        return new ToolApprovals(sessionService, turnService);
+    ToolGrants toolGrants() {
+        return ApprovingAgents.grants();
+    }
+
+    @Bean
+    ToolApprovals toolApprovals(SessionService sessionService, TurnService turnService, ToolGrants toolGrants) {
+        return new ToolApprovals(sessionService, turnService, toolGrants);
     }
 
     @Bean

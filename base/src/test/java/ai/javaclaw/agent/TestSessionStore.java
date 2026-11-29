@@ -28,6 +28,7 @@ final class TestSessionStore {
     final TickingClock clock = new TickingClock();
     final ChatSessions chatSessions;
     final TurnService turns;
+    final ToolGrants grants;
     final ToolApprovals toolApprovals;
     final SessionTurns sessionTurns;
 
@@ -41,7 +42,8 @@ final class TestSessionStore {
         service = DefaultSessionService.builder().sessionRepository(repository).build();
         chatSessions = new ChatSessions(service, repository, clock);
         turns = new TurnService(service);
-        toolApprovals = new ToolApprovals(service, turns);
+        grants = new ToolGrants(pool);
+        toolApprovals = new ToolApprovals(service, turns, grants);
         sessionTurns = new SessionTurns(turns);
     }
 

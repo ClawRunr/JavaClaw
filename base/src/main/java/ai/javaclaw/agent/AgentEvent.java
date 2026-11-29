@@ -15,12 +15,20 @@ public sealed interface AgentEvent {
      * The answer stopped on tool calls that wait for the owner's approval; it goes on once every
      * call that waits is decided ({@link Agent#decide}). Followed by {@link Done}.
      *
-     * @param calls every call of the paused reply, in order; those that wait have no decision yet
+     * @param calls    the calls that wait, in order, each with its decision while others still wait
+     * @param canGrant whether the owner may always allow or always deny the tool here
      */
-    record AwaitingApproval(List<PendingToolCall> calls) implements AgentEvent {}
+    record AwaitingApproval(List<PendingToolCall> calls, boolean canGrant) implements AgentEvent {
+
+        /** Calls the owner decides once at a time. */
+        public AwaitingApproval(List<PendingToolCall> calls) {
+            this(calls, false);
+        }
+    }
 
     /**
-     * A tool call that waited for approval was decided: by the owner, or by a new message.
+     * A tool call that waited for approval was decided: by the owner, by a grant the owner's
+     * decision on another call of its tool created, or by a new message.
      *
      * @param resumes whether the answer now goes on: this was the last call that waited
      */

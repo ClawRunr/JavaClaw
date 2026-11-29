@@ -23,12 +23,20 @@ public interface Agent {
     <T> T prompt(AgentRequest request, Class<T> result);
 
     /**
-     * The owner's decision on a tool call a session of the conversation waits on. Reports
-     * {@link AgentEvent.Decided}; when no other call waits any more, the answer goes on and is
-     * reported like the one of {@link #respondTo(AgentRequest, Consumer)}.
+     * The owner's decision on a tool call a session of the conversation waits on. Reports an
+     * {@link AgentEvent.Decided} for every call it decides; when no call waits any more, the answer
+     * goes on and is reported like the one of {@link #respondTo(AgentRequest, Consumer)}.
      *
+     * @param canGrant whether the caller may make a lasting decision ("Always allow", "Always deny")
      * @throws IllegalArgumentException if the session is not one of the conversation's, does not
-     *                                  wait on that call, or the call was decided already
+     *                                  wait on that call, the call was decided already, or the
+     *                                  decision is a lasting one the caller may not make
      */
-    void decide(ConversationKey conversation, String sessionId, String toolCallKey, boolean allow, Consumer<AgentEvent> events);
+    void decide(ConversationKey conversation, String sessionId, String toolCallKey, ToolDecision decision, boolean canGrant,
+                Consumer<AgentEvent> events);
+
+    /** Allows or denies just this call. */
+    default void decide(ConversationKey conversation, String sessionId, String toolCallKey, boolean allow, Consumer<AgentEvent> events) {
+        decide(conversation, sessionId, toolCallKey, allow ? ToolDecision.ALLOW_ONCE : ToolDecision.DENY_ONCE, false, events);
+    }
 }

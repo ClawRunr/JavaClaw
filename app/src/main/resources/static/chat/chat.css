@@ -571,6 +571,7 @@
 }
 .ar-tool__decide:hover { color: var(--chat-text); border-color: rgba(255, 255, 255, .22); }
 .ar-tool__decide--allow { border-color: transparent; background: var(--chat-primary); color: var(--chat-on-primary); font-weight: 600; }
+.ar-tool__decide--deny-always { color: var(--chat-danger); }
 .ar-tool__decide--allow:hover { filter: brightness(1.08); color: var(--chat-on-primary); }
 .ar-tool__decide:focus-visible { outline: 2px solid var(--chat-primary); outline-offset: 1px; }
 .ar-tool__decide:disabled { opacity: .5; cursor: default; }

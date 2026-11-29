@@ -10,6 +10,7 @@ import ai.javaclaw.agent.PendingToolCall;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
 import ai.javaclaw.agent.ToolThenAnswerModel;
 import ai.javaclaw.tools.MainAgentToolCalling;
 import ai.javaclaw.tools.ToolApprovalSettings;
@@ -36,8 +37,11 @@ class DynamicToolDiscoveryConfigurationTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withUserConfiguration(DynamicToolDiscoveryConfiguration.class)
-            .withBean(MainAgentToolCalling.class, () -> new MainAgentToolCalling(ToolApprovalSettings.askForEveryTool(),
-                    new ToolApprovals(sessions, new TurnService(sessions))));
+            .withBean(MainAgentToolCalling.class, () -> {
+                ToolGrants grants = ApprovingAgents.grants();
+                return new MainAgentToolCalling(ToolApprovalSettings.askForEveryTool(), grants,
+                        new ToolApprovals(sessions, new TurnService(sessions), grants));
+            });
 
     @Test
     void whenPropertyIsMissing_defaultsToEnabled() {

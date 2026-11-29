@@ -1,11 +1,14 @@
 package ai.javaclaw.tools;
 
+import ai.javaclaw.agent.ToolApprovalOutcome;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallDecision;
 import org.springframework.ai.model.tool.ToolCallDecisions;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
@@ -18,25 +21,53 @@ import org.springframework.ai.tool.metadata.ToolMetadata;
 import java.util.List;
 
 /**
- * The main agent's tool-calling manager with the {@link ToolApprovalSettings} applied: a tool in
- * the deny list is never asked about and never runs — its call gets
- * {@link ToolApprovals#BLOCKED_BY_POLICY_MESSAGE} as its result and is logged — a tool in the allow
- * list runs, and any other waits for the owner's confirmation.
+ * The main agent's tool-calling manager with tool approval applied. A call of a tool is decided in
+ * this order:
+ * <ol>
+ *   <li>the tool is in the deny list ({@link ToolApprovalSettings}): refused without asking;</li>
+ *   <li>the owner always denies it (a deny grant, {@link ToolGrants}): refused without asking;</li>
+ *   <li>the owner always allows it (an allow grant): runs;</li>
+ *   <li>the tool is in the allow list: runs;</li>
+ *   <li>otherwise it waits for the owner's confirmation.</li>
+ * </ol>
+ * A refused call never runs: it gets {@link ToolApprovals#BLOCKED_BY_POLICY_MESSAGE} as its
+ * result. A refused call and one decided by a grant are logged once they ran (a batch that waits
+ * runs none), and a grant that decided a call counts the use.
  */
 final class PolicyToolCallingManager implements ToolCallingManager {
 
+    /** How a call of a tool is decided, and by which grant if one decides it. */
+    record Verdict(Kind kind, ToolGrants.Grant grant) {
+
+        enum Kind { DENY, ALLOW, ASK }
+    }
+
     private final ToolCallingManager delegate;
     private final ToolApprovalSettings settings;
+    private final ToolGrants grants;
     private final ToolApprovals approvals;
 
-    PolicyToolCallingManager(ToolApprovalSettings settings, ToolApprovals approvals) {
+    PolicyToolCallingManager(ToolApprovalSettings settings, ToolGrants grants, ToolApprovals approvals) {
         this.settings = settings;
+        this.grants = grants;
         this.approvals = approvals;
         this.delegate = ToolCallingManager.builder()
                 .unlimitedCallsPerTool()
                 .unlimitedTotalToolCalls()
-                .toolCallConfirmationPolicy((toolCall, toolMetadata) -> settings.decide(toolCall.name()) == ToolApprovalSettings.Decision.ASK)
+                .toolCallConfirmationPolicy((toolCall, toolMetadata) -> verdict(toolCall.name()).kind() == Verdict.Kind.ASK)
                 .build();
+    }
+
+    /** In order: deny list, deny grant, allow grant, allow list, ask. */
+    Verdict verdict(String tool) {
+        if (settings.denies(tool)) {
+            return new Verdict(Verdict.Kind.DENY, null);
+        }
+        ToolGrants.Grant grant = grants.active(tool).orElse(null);
+        if (grant != null) {
+            return new Verdict(grant.effect() == ToolGrants.Effect.DENY ? Verdict.Kind.DENY : Verdict.Kind.ALLOW, grant);
+        }
+        return new Verdict(settings.allows(tool) ? Verdict.Kind.ALLOW : Verdict.Kind.ASK, null);
     }
 
     @Override
@@ -47,36 +78,40 @@ final class PolicyToolCallingManager implements ToolCallingManager {
     @Override
     public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse) {
         ToolExecutionResult result = delegate.executeToolCalls(blocking(prompt), chatResponse);
-        logBlocked(prompt, chatResponse);
+        logDecidedByPolicy(prompt, chatResponse, null);
         return result;
     }
 
     @Override
     public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions) {
         ToolExecutionResult result = delegate.executeToolCalls(blocking(prompt), chatResponse, decisions);
-        logBlocked(prompt, chatResponse);
+        logDecidedByPolicy(prompt, chatResponse, decisions);
         return result;
     }
 
-    /** The prompt with every denied tool's callback replaced by one that refuses to run. */
+    /** The prompt with every refused tool's callback replaced by one that refuses to run. */
     private Prompt blocking(Prompt prompt) {
         if (!(prompt.getOptions() instanceof ToolCallingChatOptions options) || options.getToolCallbacks() == null
-                || options.getToolCallbacks().stream().noneMatch(this::denied)) {
+                || options.getToolCallbacks().stream().noneMatch(this::refused)) {
             return prompt;
         }
         List<ToolCallback> callbacks = options.getToolCallbacks().stream()
-                .map(callback -> denied(callback) ? new BlockedToolCallback(callback) : callback)
+                .map(callback -> refused(callback) ? new BlockedToolCallback(callback) : callback)
                 .toList();
         ToolCallingChatOptions blocking = ((ToolCallingChatOptions.Builder<?>) options.mutate()).toolCallbacks(callbacks).build();
         return prompt.mutate().chatOptions(blocking).build();
     }
 
-    private boolean denied(ToolCallback callback) {
-        return settings.decide(callback.getToolDefinition().name()) == ToolApprovalSettings.Decision.DENY;
+    private boolean refused(ToolCallback callback) {
+        return verdict(callback.getToolDefinition().name()).kind() == Verdict.Kind.DENY;
     }
 
-    /** Logs each call of a denied tool, once the calls ran (a batch that waits runs none). */
-    private void logBlocked(Prompt prompt, ChatResponse chatResponse) {
+    /**
+     * Logs each call that ran as the policy decided it: refused, or decided by a grant, which counts
+     * the use. A call of a resumed turn that the owner decided, or that its decisions deny, is not
+     * the policy's.
+     */
+    private void logDecidedByPolicy(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions) {
         String sessionId = sessionId(prompt);
         chatResponse.getResults().stream()
                 .map(Generation::getOutput)
@@ -85,12 +120,27 @@ final class PolicyToolCallingManager implements ToolCallingManager {
                 .ifPresent(reply -> {
                     List<String> keys = ToolCallDecisions.toolCallKeys(reply);
                     for (int i = 0; i < keys.size(); i++) {
-                        String name = reply.getToolCalls().get(i).name();
-                        if (settings.decide(name) == ToolApprovalSettings.Decision.DENY) {
-                            approvals.blockedByPolicy(sessionId, keys.get(i), name);
+                        String key = keys.get(i);
+                        if (decisions != null) {
+                            ToolCallDecision decision = decisions.decisionOn(key);
+                            if (decision == null || !decision.allowed() || approvals.decidedByOwner(sessionId, key)) {
+                                continue;
+                            }
                         }
+                        logDecidedByPolicy(sessionId, key, reply.getToolCalls().get(i).name());
                     }
                 });
+    }
+
+    private void logDecidedByPolicy(String sessionId, String key, String tool) {
+        Verdict verdict = verdict(tool);
+        if (verdict.grant() != null) {
+            grants.used(verdict.grant().id());
+            approvals.decidedByPolicy(sessionId, key, tool, verdict.kind() == Verdict.Kind.DENY
+                    ? ToolApprovalOutcome.DENIED_BY_GRANT : ToolApprovalOutcome.ALLOWED_BY_GRANT);
+        } else if (verdict.kind() == Verdict.Kind.DENY) {
+            approvals.decidedByPolicy(sessionId, key, tool, ToolApprovalOutcome.DENIED_BY_POLICY);
+        }
     }
 
     /** The session, which the turn advisors put into the tool context. */
@@ -104,7 +154,7 @@ final class PolicyToolCallingManager implements ToolCallingManager {
         return "unknown";
     }
 
-    /** A denied tool: the model sees it as before, but a call never runs it. */
+    /** A refused tool: the model sees it as before, but a call never runs it. */
     private record BlockedToolCallback(ToolCallback blocked) implements ToolCallback {
 
         @Override

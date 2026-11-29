@@ -7,10 +7,12 @@ import ai.javaclaw.agent.DefaultAgent;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
 import ai.javaclaw.agent.ToolThenAnswerModel;
 import ai.javaclaw.channels.ChannelRegistry;
 import ai.javaclaw.chat.ws.ChatWebSocketHandler;
 import ai.javaclaw.chat.ws.WebSocketConfig;
+import ai.javaclaw.tools.ToolApprovalSettings;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserType;
 import com.microsoft.playwright.Page;
@@ -80,6 +82,9 @@ class ToolApprovalBrowserTest {
     @Autowired
     TurnService turns;
 
+    @Autowired
+    ToolGrants grants;
+
     Page page;
 
     @BeforeAll
@@ -105,6 +110,7 @@ class ToolApprovalBrowserTest {
                 .map(Session::id)
                 .forEach(sessionRepository::delete);
         tools.runs.set(0);
+        grants.active().forEach(grant -> grants.revoke(grant.id()));
         page = newPage();
     }
 
@@ -122,7 +128,8 @@ class ToolApprovalBrowserTest {
         // The full arguments, open, with the question and the two buttons
         assertThat(page.locator(".ar-tool--awaiting .ar-tool__detail").isVisible()).isTrue();
         assertThat(page.textContent(".ar-tool--awaiting .ar-tool__input")).isEqualTo("{\n  \"city\": \"Paris\",\n  \"units\": \"metric\"\n}");
-        assertThat(page.locator(".ar-tool__approval button").allTextContents()).containsExactly("Allow", "Deny");
+        assertThat(page.locator(".ar-tool__approval button").allTextContents())
+                .containsExactly("Allow once", "Always allow", "Deny", "Always deny");
         assertThat(tools.runs).hasValue(0);
 
         page.click(".ar-tool__decide--allow");
@@ -221,6 +228,48 @@ class ToolApprovalBrowserTest {
         assertThat(page.locator("#chat-messages .ar-msg--agent:has(.ar-tools)").count()).isEqualTo(2);
     }
 
+    @Test
+    void alwaysAllowRunsThisCallAndTheNextOneWithoutAsking() {
+        open(page);
+        ask(page, "Weather in Paris?");
+
+        page.click(".ar-tool__decide--allow-always");
+        waitForAnswer(page);
+
+        assertThat(page.textContent(".ar-tool__decision")).isEqualTo("Allowed. weather will always run without asking.");
+        assertThat(tools.runs).hasValue(1);
+
+        say(page, "And again?");
+        assertThat(tools.runs).hasValue(2);
+        assertThat(page.locator(".ar-tool__approval").count()).isZero();
+        assertThat(page.locator(".ar-tool").last().getAttribute("class")).contains("ar-tool--done");
+    }
+
+    @Test
+    void alwaysDenyRefusesThisCallAndTheNextOneWithoutAsking() {
+        open(page);
+        ask(page, "Weather in Paris?");
+
+        page.click(".ar-tool__decide--deny-always");
+        waitForAnswer(page);
+
+        assertThat(page.textContent(".ar-tool__decision")).isEqualTo("Denied. weather will never run.");
+        say(page, "And again?");
+        assertThat(tools.runs).hasValue(0);
+        assertThat(page.locator(".ar-tool__approval").count()).isZero();
+        assertThat(page.locator(".ar-tool__output").last().textContent()).isEqualTo(ToolApprovals.BLOCKED_BY_POLICY_MESSAGE);
+    }
+
+    /** Sends a message whose tool call runs or is refused without asking, and waits for the answer. */
+    private static void say(Page tab, String message) {
+        int answers = tab.locator("#chat-messages .ar-msg--agent:has(.ar-tools)").count();
+        tab.fill("#message-input", message);
+        tab.click("#send-btn");
+        tab.waitForFunction("n => document.querySelectorAll('#chat-messages .ar-msg--agent:has(.ar-tools)').length > n"
+                + " && document.getElementById('typing-indicator').children.length === 0"
+                + " && [...document.querySelectorAll('#chat-messages .ar-msg--agent .ar-md')].pop().textContent.includes('Tool said')", answers);
+    }
+
     private Page newPage() {
         Page newPage = browser.newPage(new Browser.NewPageOptions().setLocale("en-US"));
         newPage.onPageError(error -> System.out.println("[browser] page error: " + error));
@@ -291,8 +340,9 @@ class ToolApprovalBrowserTest {
         }
 
         @Bean
-        DefaultAgent agent(SessionService sessionService, ChatSessions chatSessions, WeatherTools tools) {
-            return ApprovingAgents.agent(new ToolThenAnswerModel("weather", ARGUMENTS), sessionService, chatSessions, tools);
+        DefaultAgent agent(SessionService sessionService, ChatSessions chatSessions, ToolGrants grants, WeatherTools tools) {
+            return ApprovingAgents.agent(new ToolThenAnswerModel("weather", ARGUMENTS), sessionService, chatSessions,
+                    ToolApprovalSettings.askForEveryTool(), grants, tools);
         }
     }
 }

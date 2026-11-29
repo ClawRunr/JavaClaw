@@ -54,7 +54,7 @@ public class DefaultAgent implements Agent {
             }));
             afterExchange(request, sessionId);
             if (request.canAsk()) {
-                reportAwaitingApproval(sessionId, events);
+                reportAwaitingApproval(sessionId, request.canGrant(), events);
             }
             events.accept(new AgentEvent.Done());
         } catch (RuntimeException e) {
@@ -72,13 +72,14 @@ public class DefaultAgent implements Agent {
     }
 
     @Override
-    public void decide(ConversationKey conversation, String sessionId, String toolCallKey, boolean allow,
-                       Consumer<AgentEvent> events) {
+    public void decide(ConversationKey conversation, String sessionId, String toolCallKey, ToolDecision toolDecision,
+                       boolean canGrant, Consumer<AgentEvent> events) {
         if (!chatSessions.isSessionOf(conversation, sessionId)) {
             throw new IllegalArgumentException("Session " + sessionId + " is not one of " + conversation + "'s");
         }
-        ToolApprovals.Decision decision = approvals.decide(sessionId, toolCallKey, allow);
-        events.accept(new AgentEvent.Decided(toolCallKey, decision.toolName(), decision.outcome(), decision.resumes()));
+        ToolApprovals.Decision decision = approvals.decide(sessionId, toolCallKey, toolDecision, canGrant);
+        decision.calls().forEach(call -> events.accept(
+                new AgentEvent.Decided(call.key(), call.name(), call.decided(), decision.resumes())));
         if (!decision.resumes()) {
             return;
         }
@@ -92,7 +93,7 @@ public class DefaultAgent implements Agent {
                     .advisors(TurnStatusAdvisor.decisions(sessionId, decision.decisions()))
                     .advisors(a -> a.param(NoOneToAskAdvisor.CAN_ASK_CONTEXT_KEY, true)
                             .advisors(new ToolCallObservingAdvisor(sessionId, events, allowed))), events));
-            reportAwaitingApproval(sessionId, events);
+            reportAwaitingApproval(sessionId, canGrant, events);
             events.accept(new AgentEvent.Done());
         } catch (RuntimeException e) {
             log.warn("Resuming session {} after a tool approval failed", sessionId, e);
@@ -145,10 +146,10 @@ public class DefaultAgent implements Agent {
     }
 
     /** Reports the calls the session now waits on, if it does. */
-    private void reportAwaitingApproval(String sessionId, Consumer<AgentEvent> events) {
+    private void reportAwaitingApproval(String sessionId, boolean canGrant, Consumer<AgentEvent> events) {
         List<PendingToolCall> pending = approvals.pending(sessionId);
         if (!pending.isEmpty()) {
-            events.accept(new AgentEvent.AwaitingApproval(pending));
+            events.accept(new AgentEvent.AwaitingApproval(pending, canGrant));
         }
     }
 

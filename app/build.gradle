@@ -62,6 +62,9 @@ dependencies {
     testImplementation libs.archunit.junit5
     // Runs the chat page's JavaScript (Markdown rendering, sanitizing) in headless Chromium
     testImplementation(libs.playwright)
+    // The Vaadin pages' browser tests start Vaadin's servlet themselves
+    testImplementation platform(libs.bom.vaadin)
+    testImplementation(libs.vaadin.spring.boot.starter)
 }
 
 // JobRunr's BOM also sets a Playwright version, and the higher of it and ours wins on the runtime

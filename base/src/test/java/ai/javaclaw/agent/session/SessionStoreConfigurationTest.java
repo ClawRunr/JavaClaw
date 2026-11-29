@@ -13,6 +13,7 @@ import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.SessionTitles;
 import ai.javaclaw.agent.SessionTurns;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
 import org.springaicommunity.session.turn.TurnService;
 import ai.javaclaw.llm.ChatClientRegistry;
 import org.mockito.Mockito;
@@ -121,7 +122,7 @@ class SessionStoreConfigurationTest {
             String sessionId = chatSessions(context).active(ConversationKey.web(), SessionKind.CHAT, SessionChannel.WEB);
             TurnService turns = context.getBean(TurnService.class);
             assertThat(turns.status(sessionId).isParked()).isTrue();
-            assertThat(new ToolApprovals(context.getBean(SessionService.class), turns).pending(sessionId))
+            assertThat(new ToolApprovals(context.getBean(SessionService.class), turns, context.getBean(ToolGrants.class)).pending(sessionId))
                     .extracting(PendingToolCall::key, PendingToolCall::name).containsExactly(tuple("call-1", "weather"));
 
             List<AgentEvent> afterRestart = new ArrayList<>();
@@ -160,7 +161,7 @@ class SessionStoreConfigurationTest {
                 .build(),
                 chatSessions,
                 new SessionTitles(chatSessions, Mockito.mock(ChatClientRegistry.class), context),
-                new ToolApprovals(context.getBean(SessionService.class), context.getBean(TurnService.class)),
+                new ToolApprovals(context.getBean(SessionService.class), context.getBean(TurnService.class), context.getBean(ToolGrants.class)),
                 new SessionTurns(context.getBean(TurnService.class)));
     }
 
