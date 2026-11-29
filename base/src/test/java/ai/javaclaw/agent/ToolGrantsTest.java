@@ -19,6 +19,9 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import reactor.core.publisher.Flux;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -126,6 +129,23 @@ class ToolGrantsTest {
 
         assertThat(grants.active()).containsExactly(deny);
         assertThat(grants.revoke(allow.id())).as("already revoked").isFalse();
+    }
+
+    @Test
+    void aGrantReadsBackAsItWasReturnedWhenTheClockHasNanoseconds() {
+        // Linux clocks have nanoseconds; the TIMESTAMP column keeps microseconds
+        Clock nanoseconds = Clock.fixed(Instant.parse("2026-11-29T10:15:30.123456789Z"), ZoneOffset.UTC);
+        ToolGrants grants = new ToolGrants(org.h2.jdbcx.JdbcConnectionPool.create(
+                "jdbc:h2:mem:grants-" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""), nanoseconds);
+
+        ToolGrants.Grant grant = grants.grant("weather", ToolGrants.Effect.ALLOW);
+        grants.used(grant.id());
+
+        assertThat(grant.createdAt()).isEqualTo(Instant.parse("2026-11-29T10:15:30.123Z"));
+        assertThat(grants.active()).singleElement().satisfies(stored -> {
+            assertThat(stored.createdAt()).isEqualTo(grant.createdAt());
+            assertThat(stored.lastUsedAt()).isEqualTo(grant.createdAt());
+        });
     }
 
     @Test

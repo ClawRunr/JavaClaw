@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -95,7 +96,7 @@ public class ToolGrants {
 
     /** Grants the tool the effect from now on; its earlier grant, if any, is revoked. */
     public synchronized Grant grant(String tool, Effect effect) {
-        Instant now = clock.instant();
+        Instant now = now();
         jdbc.sql("UPDATE tool_grant SET revoked_at = ? WHERE tool = ? AND revoked_at IS NULL")
                 .params(Timestamp.from(now), tool)
                 .update();
@@ -109,7 +110,7 @@ public class ToolGrants {
     /** The grant decided a call. */
     public void used(String id) {
         jdbc.sql("UPDATE tool_grant SET last_used_at = ?, use_count = use_count + 1 WHERE id = ?")
-                .params(Timestamp.from(clock.instant()), id)
+                .params(Timestamp.from(now()), id)
                 .update();
     }
 
@@ -120,8 +121,16 @@ public class ToolGrants {
      */
     public boolean revoke(String id) {
         return jdbc.sql("UPDATE tool_grant SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
-                .params(Timestamp.from(clock.instant()), id)
+                .params(Timestamp.from(now()), id)
                 .update() == 1;
+    }
+
+    /**
+     * The time to store, in milliseconds: the clock may have nanoseconds (Linux) and the TIMESTAMP
+     * column keeps microseconds, so a finer time would read back different from what was returned.
+     */
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MILLIS);
     }
 
     private static Grant grant(ResultSet row, int rowNum) throws SQLException {
