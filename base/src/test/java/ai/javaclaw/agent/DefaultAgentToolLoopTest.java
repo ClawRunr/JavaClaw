@@ -61,7 +61,9 @@ class DefaultAgentToolLoopTest {
                 .defaultAdvisors(ToolCallingAdvisor.builder().build())
                 .build(),
                 store.chatSessions,
-                new SessionTitles(store.chatSessions, () -> null, _ -> {}, Runnable::run));
+                new SessionTitles(store.chatSessions, () -> null, _ -> {}, Runnable::run),
+                store.toolApprovals,
+                store.sessionTurns);
     }
 
     static class WeatherTools {

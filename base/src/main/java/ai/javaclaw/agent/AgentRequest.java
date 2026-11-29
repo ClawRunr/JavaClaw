@@ -9,10 +9,19 @@ package ai.javaclaw.agent;
  * @param kind         what a session this starts is for; an existing session keeps its kind
  * @param channel      where a session this starts came from; an existing session keeps its channel
  * @param input        the message or prompt
+ * @param canAsk       whether the caller can ask the owner to approve a tool call and send the
+ *                     decision back ({@link Agent#decide}). When it can't, every call that needs
+ *                     approval is denied right away and the answer goes on without it.
  */
-public record AgentRequest(ConversationKey conversation, String sessionId, SessionKind kind, SessionChannel channel, String input) {
+public record AgentRequest(ConversationKey conversation, String sessionId, SessionKind kind, SessionChannel channel,
+                           String input, boolean canAsk) {
 
-    /** A request to the conversation's active session. */
+    /** A request whose caller cannot ask the owner anything. */
+    public AgentRequest(ConversationKey conversation, String sessionId, SessionKind kind, SessionChannel channel, String input) {
+        this(conversation, sessionId, kind, channel, input, false);
+    }
+
+    /** A request to the conversation's active session, whose caller cannot ask the owner anything. */
     public AgentRequest(ConversationKey conversation, SessionKind kind, SessionChannel channel, String input) {
         this(conversation, null, kind, channel, input);
     }
@@ -25,5 +34,10 @@ public record AgentRequest(ConversationKey conversation, String sessionId, Sessi
     /** A message the owner sent in one particular session of a chat on {@code channel}. */
     public static AgentRequest chat(ConversationKey conversation, String sessionId, SessionChannel channel, String message) {
         return new AgentRequest(conversation, sessionId, SessionKind.CHAT, channel, message);
+    }
+
+    /** This request, from a caller that can ask the owner to approve tool calls. */
+    public AgentRequest askingTheOwner() {
+        return new AgentRequest(conversation, sessionId, kind, channel, input, true);
     }
 }

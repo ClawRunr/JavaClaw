@@ -95,7 +95,8 @@ User/Agent → TaskManager.create()
 
 **Prompt construction** (`MainChatClientProvider.java`):
 - System prompt = `workspace/AGENT.private.md` (falls back to `workspace/AGENT.md`) + `workspace/INFO.md`
-- **Advisors**: `SimpleLoggerAdvisor`, `ToolSearchToolCallingAdvisor` (falls back to plain `ToolCallingAdvisor`), Spring AI session advisors (chat history in `workspace/data/sessions`, see `agent/session/SessionStoreConfiguration`)
+- **Advisors**: `SimpleLoggerAdvisor`, `ToolSearchToolCallingAdvisor` (falls back to plain `ToolCallingAdvisor`), Session Extensions turn advisors (`TurnAdvisors`, wrapping Spring AI's session advisors; chat history in `workspace/data/sessions`, see `agent/session/SessionStoreConfiguration`)
+- **Tool approval** (step 1 of #100): every tool call of the main agent needs the owner's confirmation (`ToolCallingManagers.mainAgent()`, a `ToolCallConfirmationPolicy` that is true for every call, shared by the tool loop and the turn advisors; subagents keep their own managers). The turn parks in the session log (`TurnService`) and survives a restart. `ToolApprovals` reads what a session waits on, records decisions and logs every outcome (`allowed`, `denied`, `moved_on`, `no_one_to_ask`) as one INFO line; `Agent.decide()` resumes the turn with `TurnStatusAdvisor.decisions(...)`. Only a request with `AgentRequest.canAsk()` (the HTMX web chat) is left parked; for everyone else `NoOneToAskAdvisor` denies the waiting calls right away. `SessionTurns` interrupts a turn left running by a crash or restart before a new one starts.
 
 **Default Tools** always injected:
 | Tool | Purpose |
@@ -135,7 +136,7 @@ Incoming message → ChannelMessageReceivedEvent (channel name, message text)
 - **`ChannelRegistry`**: Registers channels, tracks last-active channel so background task replies are routed correctly.
 - **`DiscordChannel`**: JDA `ListenerAdapter`; accepts DMs from the configured user and guild messages only when the bot is mentioned.
 - **`TelegramChannel`**: `SpringLongPollingBot`; filters by `allowedUsername`; stores `chatId` for routing background replies.
-- **`ChatChannel`**: WebSocket-first delivery (`setWsSession()`/`clearWsSession()`); falls back to buffering replies in `ConcurrentLinkedQueue` exposed via `drainPendingMessages()` REST endpoint when no WebSocket session is active. Web chat responses stream live: `Agent.respondTo(conversationId, question, ResponseListener)` uses `ChatClient.stream()` and reports each token via the listener callback (`onToken`/`onComplete`/`onError`); `ChatChannel` supplies a listener that pushes JSON frames (`chunk`, `done`, `error` — see `StreamFrameType`) to the browser over the WebSocket. `Channel` itself knows nothing about streaming; all other channels use the blocking `respondTo`/`sendMessage()` path.
+- **`ChatChannel`**: WebSocket-first delivery (`setWsSession()`/`clearWsSession()`); falls back to buffering replies in `ConcurrentLinkedQueue` exposed via `drainPendingMessages()` REST endpoint when no WebSocket session is active. Web chat responses stream live: `Agent.respondTo(conversationId, question, ResponseListener)` uses `ChatClient.stream()` and reports each token via the listener callback (`onToken`/`onComplete`/`onError`); `ChatChannel` supplies a listener that pushes JSON frames (`chunk`, `done`, `error` — see `StreamFrameType`) to the browser over the WebSocket. `Channel` itself knows nothing about streaming; all other channels use the blocking `respondTo`/`sendMessage()` path. When a turn waits for approval it sends an `approval` frame; each waiting call's tool row shows its full arguments with **Allow**/**Deny**, which send a `toolDecision` frame (session id + tool call key). The outcome goes out as a `decided` frame to every tab showing the session, and the rest of the answer streams like any other. A parked session shown again (reload, switching) marks its waiting calls in the history's `data-tools`.
 
 ---
 
@@ -216,8 +217,8 @@ Templates live under `templates/onboarding/`, with plugin steps contributed from
 
 ## Tests
 
-- `base/src/test/` — `TaskManagerTest`, `TaskHandlerTest`, `FileSystemTaskRepositoryTest`: task lifecycle + file persistence; `DefaultChatClientRegistryTest` and `SubagentStoreTest`: model registry + subagent storage; `ConfigurationManagerTest`: YAML path updates.
+- `base/src/test/` — `TaskManagerTest`, `TaskHandlerTest`, `FileSystemTaskRepositoryTest`: task lifecycle + file persistence; `DefaultChatClientRegistryTest` and `SubagentStoreTest`: model registry + subagent storage; `ConfigurationManagerTest`: YAML path updates; `ToolApprovalTest`, `SubagentToolApprovalTest` and `SessionStoreConfigurationTest` (restart while parked): tool approval on the real advisors, wired as in the test fixture `ApprovingAgents`.
 - `plugins/discord/src/test/` — `DiscordChannelTest`, `DiscordOnboardingProviderTest`: authorized Discord flow + onboarding config handling.
 - `plugins/telegram/src/test/` — `TelegramChannelTest`: unauthorized user rejection, authorized message flow (mocked).
 - `providers/claude-code/src/test/` — `ClaudeCodeChatModelIntegrationTest`: the real `claude` CLI against a fake loopback upstream (no credentials or inference; skipped without `claude`); `RelayPayloadsTest`: cache-hygiene transforms ported from the Hermes admission tests; `ClaudeCodeRequestTest`, `SseCaptureTest`, `ClaudeCodeCliTest`, `ClaudeCodeModelsTest`.
-- `app/src/test/` — `OnboardingControllerTest`: session-based workflow; `AgentPageControllerTest`: agents page fragment + validation behavior; `JavaClawApplicationTests`: full Spring context load with Testcontainers.
+- `app/src/test/` — `OnboardingControllerTest`: session-based workflow; `AgentPageControllerTest`: agents page fragment + validation behavior; `JavaClawApplicationTests`: full Spring context load with Testcontainers; `ToolApprovalBrowserTest`: Allow/Deny, reload and tabs in headless Chromium.

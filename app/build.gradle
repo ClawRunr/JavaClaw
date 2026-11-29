@@ -48,6 +48,9 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     // The chat tests run ChatSessions on Spring AI's in-memory session store
     testImplementation 'org.springframework.ai:spring-ai-session'
+    // The tool approval browser test runs the real turn advisors, wired as in base's test fixtures
+    testImplementation(libs.spring.ai.session.turn.advisor)
+    testImplementation(testFixtures(project(':base')))
     testImplementation 'org.springframework.boot:spring-boot-starter-data-jdbc-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-restclient-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
