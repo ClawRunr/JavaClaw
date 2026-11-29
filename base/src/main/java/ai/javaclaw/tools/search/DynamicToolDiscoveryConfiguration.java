@@ -1,6 +1,6 @@
 package ai.javaclaw.tools.search;
 
-import ai.javaclaw.tools.ToolCallingManagers;
+import ai.javaclaw.tools.MainAgentToolCalling;
 import org.springframework.ai.chat.client.advisor.toolsearch.ToolSearchToolCallingAdvisor;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.ai.tool.toolsearch.index.lucene.LuceneToolIndex;
@@ -21,10 +21,11 @@ public class DynamicToolDiscoveryConfiguration {
 
     @Bean
     public ToolSearchToolCallingAdvisor toolSearchToolCallingAdvisor(ToolIndex toolIndex,
-                                                                     DynamicToolDiscoveryProperties properties) {
-        // The main agent's manager: with tool search on, every call still needs the owner's confirmation
+                                                                     DynamicToolDiscoveryProperties properties,
+                                                                     MainAgentToolCalling mainAgentToolCalling) {
+        // The main agent's manager: with tool search on, tool approval still applies
         return ToolSearchToolCallingAdvisor.builder()
-                .toolCallingManager(ToolCallingManagers.mainAgent())
+                .toolCallingManager(mainAgentToolCalling.toolCallingManager())
                 .toolIndex(toolIndex)
                 .maxResults(properties.maxResults())
                 .build();
