@@ -1,6 +1,9 @@
 package ai.javaclaw.agent.session;
 
+import ai.javaclaw.agent.AgentEvent;
 import ai.javaclaw.agent.AgentRequest;
+import ai.javaclaw.ApprovingAgents;
+import ai.javaclaw.agent.PendingToolCall;
 import ai.javaclaw.agent.ChatHistory;
 import ai.javaclaw.agent.ChatSessions;
 import ai.javaclaw.agent.ConversationKey;
@@ -8,6 +11,10 @@ import ai.javaclaw.agent.DefaultAgent;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.SessionTitles;
+import ai.javaclaw.agent.SessionTurns;
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
+import org.springaicommunity.session.turn.TurnService;
 import ai.javaclaw.llm.ChatClientRegistry;
 import org.mockito.Mockito;
 import org.springframework.ai.session.SessionRepository;
@@ -35,12 +42,17 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import reactor.core.publisher.Flux;
+
 import javax.sql.DataSource;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 /**
  * The session store as the application wires it: Spring Boot's own DataSource next to it, and
@@ -97,6 +109,33 @@ class SessionStoreConfigurationTest {
     }
 
     @Test
+    void aTurnParkedOnAToolCallIsStillParkedAfterARestartAndResumes() {
+        CountingWeatherTools tools = new CountingWeatherTools();
+        List<AgentEvent> beforeRestart = new ArrayList<>();
+        runner().run(context -> ApprovingAgents.agent(new WeatherModel(), context.getBean(SessionService.class),
+                        chatSessions(context), tools)
+                .respondTo(AgentRequest.chat(ConversationKey.web(), SessionChannel.WEB, "Weather in Paris?").askingTheOwner(),
+                        beforeRestart::add));
+        assertThat(beforeRestart).hasAtLeastOneElementOfType(AgentEvent.AwaitingApproval.class);
+
+        runner().run(context -> {
+            String sessionId = chatSessions(context).active(ConversationKey.web(), SessionKind.CHAT, SessionChannel.WEB);
+            TurnService turns = context.getBean(TurnService.class);
+            assertThat(turns.status(sessionId).isParked()).isTrue();
+            assertThat(new ToolApprovals(context.getBean(SessionService.class), turns, context.getBean(ToolGrants.class)).pending(sessionId))
+                    .extracting(PendingToolCall::key, PendingToolCall::name).containsExactly(tuple("call-1", "weather"));
+
+            List<AgentEvent> afterRestart = new ArrayList<>();
+            ApprovingAgents.agent(new WeatherModel(), context.getBean(SessionService.class), chatSessions(context), tools)
+                    .decide(ConversationKey.web(), sessionId, "call-1", true, afterRestart::add);
+
+            assertThat(tools.runs).hasValue(1);
+            assertThat(afterRestart).contains(new AgentEvent.Token("It is sunny.")).last().isEqualTo(new AgentEvent.Done());
+            assertThat(turns.status(sessionId).isParked()).isFalse();
+        });
+    }
+
+    @Test
     void theSessionsDatabaseIsItsOwnAndNotADataSourceBean() {
         runner().run(context -> {
             agent(context).respondTo(AgentRequest.chat(ConversationKey.web(), SessionChannel.WEB, "Weather in Paris?"));
@@ -121,12 +160,24 @@ class SessionStoreConfigurationTest {
                 .defaultAdvisors(SessionAdvisors.builder(context.getBean(SessionService.class)).build())
                 .build(),
                 chatSessions,
-                new SessionTitles(chatSessions, Mockito.mock(ChatClientRegistry.class), context));
+                new SessionTitles(chatSessions, Mockito.mock(ChatClientRegistry.class), context),
+                new ToolApprovals(context.getBean(SessionService.class), context.getBean(TurnService.class), context.getBean(ToolGrants.class)),
+                new SessionTurns(context.getBean(TurnService.class)));
     }
 
     /** The conversations' sessions on the session store as the application configures it. */
     private static ChatSessions chatSessions(ApplicationContext context) {
         return new ChatSessions(context.getBean(SessionService.class), context.getBean(SessionRepository.class));
+    }
+
+    static class CountingWeatherTools {
+        final AtomicInteger runs = new AtomicInteger();
+
+        @Tool(description = "Current weather for a city")
+        String weather(String city) {
+            runs.incrementAndGet();
+            return "sunny";
+        }
     }
 
     static class WeatherTools {
@@ -150,6 +201,11 @@ class SessionStoreConfigurationTest {
                                     "{\"city\":\"Paris\"}")))
                             .build();
             return new ChatResponse(List.of(new Generation(reply)));
+        }
+
+        @Override
+        public Flux<ChatResponse> stream(Prompt prompt) {
+            return Flux.just(call(prompt));
         }
 
         @Override

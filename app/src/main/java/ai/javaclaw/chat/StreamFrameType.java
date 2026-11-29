@@ -8,6 +8,10 @@ public enum StreamFrameType {
     CHUNK("chunk"),
     TOOL_CALL("toolCall"),
     TOOL_RESULT("toolResult"),
+    /** The answer stopped on tool calls that wait for the owner's approval. */
+    APPROVAL("approval"),
+    /** A tool call that waited for approval was decided. */
+    DECIDED("decided"),
     DONE("done"),
     ERROR("error");
 

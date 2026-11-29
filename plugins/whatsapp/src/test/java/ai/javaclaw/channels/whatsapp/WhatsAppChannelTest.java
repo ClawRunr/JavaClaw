@@ -1,5 +1,7 @@
 package ai.javaclaw.channels.whatsapp;
 
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
@@ -16,6 +18,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import static org.mockito.ArgumentMatchers.eq;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -45,7 +48,8 @@ class WhatsAppChannelTest {
 
     @BeforeEach
     void setUp() {
-        channel = new WhatsAppChannel(whatsApp, channelRegistry, agent, new ChatCommands(chatSessions));
+        channel = new WhatsAppChannel(whatsApp, channelRegistry, agent, new ChatCommands(chatSessions),
+                new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)));
     }
 
     @Test
@@ -85,7 +89,7 @@ class WhatsAppChannelTest {
 
     @Test
     void answersWhatTheAgentReplies() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"))).thenReturn("hi there");
+        agentAnswers(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"), _ -> "hi there");
 
         channel.onMessage(ALLOWED_JID, "hello");
 
@@ -94,7 +98,7 @@ class WhatsAppChannelTest {
 
     @Test
     void publishesAnEventNamingTheChatAsTheConversation() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"))).thenReturn("hi there");
+        agentAnswers(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"), _ -> "hi there");
 
         channel.onMessage(ALLOWED_JID, "hello");
 
@@ -110,7 +114,7 @@ class WhatsAppChannelTest {
     void publishesTheEventBeforeAskingTheAgent() {
         // The agent turn takes seconds; the registry has to know which channel is live before then,
         // or a task finishing mid-turn would have its reply routed somewhere else.
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"))).thenAnswer(invocation -> {
+        agentAnswers(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"), invocation -> {
             verify(channelRegistry).publishMessageReceivedEvent(any());
             return "hi there";
         });
@@ -122,7 +126,7 @@ class WhatsAppChannelTest {
 
     @Test
     void swallowsAgentFailures() {
-        when(agent.respondTo(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"))).thenThrow(new RuntimeException("boom"));
+        agentAnswers(AgentRequest.chat(ConversationKey.whatsApp(ALLOWED_JID), SessionChannel.WHATSAPP, "hello"), _ -> { throw new RuntimeException("boom"); });
 
         channel.onMessage(ALLOWED_JID, "hello");
 
@@ -136,5 +140,18 @@ class WhatsAppChannelTest {
         verify(chatSessions).create(ConversationKey.whatsApp(ALLOWED_JID), SessionKind.CHAT, SessionChannel.WHATSAPP, null);
         verify(agent, never()).respondTo(any(AgentRequest.class));
         verify(whatsApp).sendMessage("Started a new conversation.");
+    }
+
+    /**
+     * The agent answers a message in a private chat. There it may ask the owner to approve a tool
+     * call, so the channel takes the streaming call, which reports the answer as events.
+     */
+    private void agentAnswers(AgentRequest request, org.mockito.stubbing.Answer<String> answer) {
+        org.mockito.Mockito.doAnswer(invocation -> {
+            java.util.function.Consumer<ai.javaclaw.agent.AgentEvent> events = invocation.getArgument(1);
+            events.accept(new ai.javaclaw.agent.AgentEvent.Token(answer.answer(invocation)));
+            events.accept(new ai.javaclaw.agent.AgentEvent.Done());
+            return null;
+        }).when(agent).respondTo(org.mockito.ArgumentMatchers.eq(request.askingTheOwner()), org.mockito.ArgumentMatchers.any());
     }
 }

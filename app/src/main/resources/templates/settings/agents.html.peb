@@ -41,6 +41,9 @@
     </div>
     <div class="navbar-end">
         <div class="navbar-item">
+            <a href="/ui/settings/tool-permissions" class="button is-small is-dark" hx-boost="false">Tool permissions</a>
+        </div>
+        <div class="navbar-item">
             <a href="/chat" class="button is-small is-dark" hx-boost="false">Back to chat</a>
         </div>
     </div>

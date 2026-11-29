@@ -1,5 +1,14 @@
 package ai.javaclaw.channels.telegram;
 
+import static org.mockito.Mockito.doAnswer;
+import java.util.function.Consumer;
+import java.util.List;
+import org.telegram.telegrambots.meta.api.objects.chat.Chat;
+import ai.javaclaw.agent.ToolDecision;
+import ai.javaclaw.agent.PendingToolCall;
+import ai.javaclaw.agent.AgentEvent;
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
@@ -42,6 +51,9 @@ class TelegramChannelTest {
 
     @Mock
     private ChatSessions chatSessions;
+
+    @Mock
+    private ToolApprovals toolApprovals;
 
     // -----------------------------------------------------------------------
     // Ignored updates
@@ -245,7 +257,8 @@ class TelegramChannelTest {
     // -----------------------------------------------------------------------
 
     private TelegramChannel channel(String allowedUsername) {
-        return new TelegramChannel("token", allowedUsername, telegramClient, agent, new ChatCommands(chatSessions), new ChannelRegistry());
+        return new TelegramChannel("token", allowedUsername, telegramClient, agent, new ChatCommands(chatSessions),
+                new ChannelApprovals(agent, chatSessions, toolApprovals), new ChannelRegistry());
     }
 
     private Update updateFromUnknownUser(String username) {
@@ -317,5 +330,73 @@ class TelegramChannelTest {
 
         verify(agent).respondTo(AgentRequest.chat(ConversationKey.telegram(42, null), SessionChannel.TELEGRAM, "/new@OtherBot"));
         verifyNoInteractions(chatSessions);
+    }
+
+    // -----------------------------------------------------------------------
+    // Tool approval
+    // -----------------------------------------------------------------------
+
+    @Test
+    void aPrivateChatSendsTheRequestForAWaitingCallAsPlainText() throws TelegramApiException {
+        TelegramChannel channel = channel("allowed_user");
+        PendingToolCall call = new PendingToolCall("call-1", "WebFetch", "{\"url\":\"https://example.com/page\"}", null);
+        doAnswer(invocation -> {
+            Consumer<AgentEvent> events = invocation.getArgument(1);
+            events.accept(new AgentEvent.AwaitingApproval(List.of(call)));
+            events.accept(new AgentEvent.Done());
+            return null;
+        }).when(agent).respondTo(eq(AgentRequest.chat(ConversationKey.telegram(42, null), SessionChannel.TELEGRAM, "fetch it")
+                .askingTheOwner()), any());
+
+        channel.consume(updateFrom("allowed_user", "fetch it", 42L, null, chat(true)));
+
+        String id = ChannelApprovals.shortId("call-1");
+        verify(telegramClient).execute(argThat((SendMessage msg) -> msg.getParseMode() == null && msg.getText().equals("""
+                JavaClaw wants to run WebFetch
+                  url: https://example.com/page
+                /approve_%s   /deny_%s""".formatted(id, id))));
+        verify(agent, never()).respondTo(any(AgentRequest.class));
+    }
+
+    @Test
+    void approveIsHandledBeforeTheModelAndResumesTheTurnInThisChat() throws TelegramApiException {
+        TelegramChannel channel = channel("allowed_user");
+        ConversationKey chat = ConversationKey.telegram(42, null);
+        when(chatSessions.active(chat, SessionKind.CHAT, SessionChannel.TELEGRAM)).thenReturn("session-1");
+        when(toolApprovals.pending("session-1")).thenReturn(List.of(new PendingToolCall("call-1", "WebFetch", "{}", null)));
+        doAnswer(invocation -> {
+            Consumer<AgentEvent> events = invocation.getArgument(5);
+            events.accept(new AgentEvent.Token("The page says hello."));
+            events.accept(new AgentEvent.Done());
+            return null;
+        }).when(agent).decide(eq(chat), eq("session-1"), eq("call-1"), eq(ToolDecision.ALLOW_ONCE), eq(false), any());
+
+        channel.consume(updateFrom("allowed_user", "/approve_" + ChannelApprovals.shortId("call-1"), 42L, null, chat(true)));
+
+        verify(telegramClient).execute(argThat((SendMessage msg) -> msg.getText().equals("The page says hello.")));
+        verify(agent, never()).respondTo(any(AgentRequest.class), any());
+    }
+
+    @Test
+    void aGroupChatIsNotAskedAndItsCallsAreDeniedRightAway() throws TelegramApiException {
+        TelegramChannel channel = channel("allowed_user");
+        when(agent.respondTo(any(AgentRequest.class))).thenReturn("I could not run that here.");
+
+        channel.consume(updateFrom("allowed_user", "fetch it", -100L, null, chat(false)));
+
+        verify(agent).respondTo(AgentRequest.chat(ConversationKey.telegram(-100, null), SessionChannel.TELEGRAM, "fetch it"));
+        verify(agent, never()).respondTo(any(AgentRequest.class), any());
+    }
+
+    private static Chat chat(boolean privateChat) {
+        Chat chat = mock(Chat.class);
+        when(chat.isUserChat()).thenReturn(privateChat);
+        return chat;
+    }
+
+    private Update updateFrom(String username, String text, long chatId, Integer messageThreadId, Chat chat) {
+        Update update = updateFrom(username, text, chatId, messageThreadId);
+        when(update.getMessage().getChat()).thenReturn(chat);
+        return update;
     }
 }

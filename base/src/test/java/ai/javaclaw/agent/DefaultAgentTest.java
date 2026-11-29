@@ -6,6 +6,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springaicommunity.session.turn.TurnService;
+import org.springaicommunity.session.turn.TurnStatus;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import reactor.core.publisher.Flux;
@@ -34,6 +36,8 @@ class DefaultAgentTest {
     @Mock ChatClient.CallResponseSpec callSpec;
     @Mock ChatSessions chatSessions;
     @Mock SessionTitles sessionTitles;
+    @Mock ToolApprovals toolApprovals;
+    @Mock TurnService turns;
 
     /** Events are a stream, so record and assert the sequence rather than mocking callbacks. */
     final List<AgentEvent> events = new ArrayList<>();
@@ -43,7 +47,8 @@ class DefaultAgentTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
-        agent = new DefaultAgent(chatClient, chatSessions, sessionTitles);
+        lenient().when(turns.status(any())).thenReturn(TurnStatus.idle());
+        agent = new DefaultAgent(chatClient, chatSessions, sessionTitles, toolApprovals, new SessionTurns(turns));
         lenient().when(chatSessions.active(WEB_CHAT, SessionKind.CHAT, SessionChannel.WEB)).thenReturn("session-1");
         lenient().when(chatClient.prompt("hello")).thenReturn(requestSpec);
         lenient().when(requestSpec.advisors(any(Consumer.class))).thenReturn(requestSpec);

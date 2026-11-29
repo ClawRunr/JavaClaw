@@ -1,5 +1,7 @@
 package ai.javaclaw.channels.discord;
 
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
@@ -66,11 +68,18 @@ class DiscordChannelTest {
     void processesDirectMessages() {
         DiscordChannel channel = channel("123");
         MessageChannelUnion channelMock = messageChannel("D1");
-        when(agent.respondTo(any(AgentRequest.class))).thenReturn("hi");
+        // A DM is a private chat: the owner can be asked, so the channel takes the streaming call
+        org.mockito.Mockito.doAnswer(invocation -> {
+            java.util.function.Consumer<ai.javaclaw.agent.AgentEvent> events = invocation.getArgument(1);
+            events.accept(new ai.javaclaw.agent.AgentEvent.Token("hi"));
+            events.accept(new ai.javaclaw.agent.AgentEvent.Done());
+            return null;
+        }).when(agent).respondTo(org.mockito.ArgumentMatchers.eq(
+                AgentRequest.chat(ConversationKey.discord("D1"), SessionChannel.DISCORD, "hello").askingTheOwner()),
+                org.mockito.ArgumentMatchers.any());
 
         channel.onMessageReceived(event(false, true, false, "123", "D1", "hello", channelMock));
 
-        verify(agent).respondTo(AgentRequest.chat(ConversationKey.discord("D1"), SessionChannel.DISCORD, "hello"));
         verify(channelMock).sendMessage("hi");
     }
 
@@ -119,7 +128,8 @@ class DiscordChannelTest {
     }
 
     private DiscordChannel channel(String allowedUser) {
-        return new DiscordChannel(allowedUser, agent, new ChatCommands(chatSessions), new ChannelRegistry());
+        return new DiscordChannel(allowedUser, agent, new ChatCommands(chatSessions),
+                new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)), new ChannelRegistry());
     }
 
     private MessageReceivedEvent event(boolean authorIsBot,

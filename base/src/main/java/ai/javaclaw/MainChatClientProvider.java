@@ -1,5 +1,7 @@
 package ai.javaclaw;
 
+import ai.javaclaw.agent.NoOneToAskAdvisor;
+import ai.javaclaw.agent.ToolApprovals;
 import ai.javaclaw.configuration.ConfigurationManager;
 import ai.javaclaw.llm.ChatClientRegistry;
 import ai.javaclaw.llm.LlmProviderProperties;
@@ -9,11 +11,12 @@ import ai.javaclaw.tools.AgentEnvironment;
 import ai.javaclaw.tools.AutoDiscoveredTool;
 import ai.javaclaw.tools.CheckListTool;
 import ai.javaclaw.tools.McpTool;
-import ai.javaclaw.tools.ToolCallingManagers;
+import ai.javaclaw.tools.MainAgentToolCalling;
 import ai.javaclaw.tools.JavaClawTaskTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.agent.common.task.subagent.SubagentType;
+import org.springaicommunity.session.turn.advisor.TurnAdvisors;
 import org.springaicommunity.agent.tools.FileSystemTools;
 import org.springaicommunity.agent.tools.SkillsTool;
 import org.springaicommunity.agent.tools.SmartWebFetchTool;
@@ -25,9 +28,10 @@ import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.client.advisor.toolsearch.ToolSearchToolCallingAdvisor;
 import org.springframework.ai.mcp.SyncMcpToolCallbackProvider;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.SessionService;
-import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.DependsOn;
@@ -38,6 +42,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +61,8 @@ public class MainChatClientProvider {
 
     private final ChatClientRegistry registry;
     private final SessionService sessionService;
+    private final ToolApprovals toolApprovals;
+    private final MainAgentToolCalling mainAgentToolCalling;
     private final ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider;
     private final SyncMcpToolCallbackProvider mcpToolProvider;
     private final TaskManager taskManager;
@@ -69,6 +76,8 @@ public class MainChatClientProvider {
 
     public MainChatClientProvider(ChatClientRegistry registry,
                                   SessionService sessionService,
+                                  ToolApprovals toolApprovals,
+                                  MainAgentToolCalling mainAgentToolCalling,
                                   ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider,
                                   SyncMcpToolCallbackProvider mcpToolProvider,
                                   TaskManager taskManager,
@@ -79,6 +88,8 @@ public class MainChatClientProvider {
                                   @Value("${agent.skills.paths}") List<Resource> skillPaths) {
         this.registry = registry;
         this.sessionService = sessionService;
+        this.toolApprovals = toolApprovals;
+        this.mainAgentToolCalling = mainAgentToolCalling;
         this.toolSearchAdvisorProvider = toolSearchAdvisorProvider;
         this.mcpToolProvider = mcpToolProvider;
         this.taskManager = taskManager;
@@ -100,42 +111,59 @@ public class MainChatClientProvider {
             ChatClient.Builder builder = registry.builderFor(DEFAULT);
 
             String agentPrompt = readSystemPrompt();
+            // One manager for the tool loop and for the allowed calls of a resumed turn, so they run alike
+            ToolCallingManager toolCallingManager = mainAgentToolCalling.toolCallingManager();
             ToolCallingAdvisor toolCallAdvisor = toolSearchAdvisorProvider.getIfAvailable();
             if (toolCallAdvisor == null) {
                 toolCallAdvisor = ToolCallingAdvisor.builder()
-                        .toolCallingManager(ToolCallingManagers.unlimited())
+                        .toolCallingManager(toolCallingManager)
                         .build();
             }
 
+            List<ToolCallback> tools = tools();
+            mainAgentToolCalling.checkToolNames(tools.stream().map(tool -> tool.getToolDefinition().name()).toList());
+
             builder.defaultAdvisors(new SimpleLoggerAdvisor())
                     .defaultSystem(p -> p.text(agentPrompt).param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info()))
-                    .defaultTools((Object[]) mcpToolProvider.getToolCallbacks())
-                    .defaultTools(SkillsTool.builder()
-                            .addSkillsDirectory(skillsDir().toString())
-                            .addSkillsResources(skillPaths)
-                            .build())
-                    .defaultTools(
-                            JavaClawTaskTool.builder().taskManager(taskManager).build(),
-                            CheckListTool.builder().build(),
-                            McpTool.builder().configurationManager(configurationManager).build(),
-                            FileSystemTools.builder().build(),
-                            SmartWebFetchTool.builder(registry.getOrDefault(DEFAULT)).build())
+                    .defaultTools(tools.toArray())
                     .defaultAdvisors(toolCallAdvisor)
-                    // The turn advisor wraps the tool loop; the memory advisor runs inside it, so every
-                    // round's tool calls and results are stored
-                    .defaultAdvisors(SessionAdvisors.builder(sessionService).build());
-
-            ToolCallback subagentTaskTool = buildSubagentTaskTool();
-            if (subagentTaskTool != null) {
-                builder.defaultTools(subagentTaskTool);
-            }
-
-            autoDiscoveredTools.forEach(tool -> builder.defaultTools(tool.tool()));
+                    // The turn advisors wrap the tool loop: a call that needs the owner's approval parks
+                    // the turn, and a decision resumes it. The memory advisor runs inside the loop, so
+                    // every round's tool calls and results are stored. The session id in the tool
+                    // context names the session when a call of a denied tool is logged
+                    .defaultAdvisors(TurnAdvisors.builder(sessionService)
+                            .toolCallingManager(toolCallingManager)
+                            .sessionIdInToolContext(true)
+                            .build())
+                    // Outside them: where nobody can be asked, a parked turn is denied and goes on
+                    .defaultAdvisors(new NoOneToAskAdvisor(toolApprovals));
             return builder.build();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to build the main chat client", e);
         }
     }
+
+    /** Every tool of the main agent: MCP, skills, JavaClaw's own, the subagent dispatch and the plugins'. */
+    private List<ToolCallback> tools() throws IOException {
+        List<ToolCallback> tools = new ArrayList<>(List.of(mcpToolProvider.getToolCallbacks()));
+        tools.add(SkillsTool.builder()
+                .addSkillsDirectory(skillsDir().toString())
+                .addSkillsResources(skillPaths)
+                .build());
+        tools.addAll(List.of(ToolCallbacks.from(
+                JavaClawTaskTool.builder().taskManager(taskManager).build(),
+                CheckListTool.builder().build(),
+                McpTool.builder().configurationManager(configurationManager).build(),
+                FileSystemTools.builder().build(),
+                SmartWebFetchTool.builder(registry.getOrDefault(DEFAULT)).build())));
+        ToolCallback subagentTaskTool = buildSubagentTaskTool();
+        if (subagentTaskTool != null) {
+            tools.add(subagentTaskTool);
+        }
+        autoDiscoveredTools.forEach(tool -> tools.addAll(List.of(ToolCallbacks.from(tool.tool()))));
+        return tools;
+    }
+
 
     /**
      * Builds the agent-utils subagent dispatch tool: a Claude subagent type backed by a per-provider
@@ -159,18 +187,28 @@ public class MainChatClientProvider {
                 return null;
             }
 
-            SubagentType claudeType = ClaudeSubagentType.builder()
-                    .chatClientBuilders(builders)
-                    .skillsDirectories(skillsDir().toString())
-                    .build();
-            return TaskTool.builder()
-                    .subagentReferences(ClaudeSubagentReferences.fromRootDirectory(agentsDir.toString()))
-                    .subagentTypes(claudeType)
-                    .build();
+            return subagentTaskTool(agentsDir, builders, skillsDir());
         } catch (IOException e) {
             log.warn("Failed to build subagent task tool: {}", e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * The subagent dispatch tool for the subagents defined in {@code agentsDir}. Each subagent runs
+     * its own tool loop on a builder of {@code builders}, with agent-utils' own tool-calling
+     * manager: nobody can confirm a call there, so the main agent's confirmation policy never
+     * applies. The dispatch itself is a call of the main agent and needs confirmation like any other.
+     */
+    static ToolCallback subagentTaskTool(Path agentsDir, Map<String, ChatClient.Builder> builders, Path skillsDir) {
+        SubagentType claudeType = ClaudeSubagentType.builder()
+                .chatClientBuilders(builders)
+                .skillsDirectories(skillsDir.toString())
+                .build();
+        return TaskTool.builder()
+                .subagentReferences(ClaudeSubagentReferences.fromRootDirectory(agentsDir.toString()))
+                .subagentTypes(claudeType)
+                .build();
     }
 
     private String readSystemPrompt() throws IOException {

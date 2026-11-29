@@ -1,16 +1,47 @@
 package ai.javaclaw.tools.search;
 
+import ai.javaclaw.ApprovingAgents;
+import ai.javaclaw.agent.AgentEvent;
+import ai.javaclaw.agent.AgentRequest;
+import ai.javaclaw.agent.ChatSessions;
+import ai.javaclaw.agent.ConversationKey;
+import ai.javaclaw.agent.DefaultAgent;
+import ai.javaclaw.agent.PendingToolCall;
+import ai.javaclaw.agent.SessionChannel;
+import ai.javaclaw.agent.SessionKind;
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
+import ai.javaclaw.agent.ToolThenAnswerModel;
+import ai.javaclaw.tools.MainAgentToolCalling;
+import ai.javaclaw.tools.ToolApprovalSettings;
 import org.junit.jupiter.api.Test;
+import org.springaicommunity.session.turn.TurnService;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.chat.client.advisor.toolsearch.ToolSearchToolCallingAdvisor;
 import org.springframework.ai.tool.toolsearch.ToolIndex;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 class DynamicToolDiscoveryConfigurationTest {
 
+    private final InMemorySessionRepository repository = InMemorySessionRepository.builder().build();
+    private final SessionService sessions = DefaultSessionService.builder().sessionRepository(repository).build();
+
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
-            .withUserConfiguration(DynamicToolDiscoveryConfiguration.class);
+            .withUserConfiguration(DynamicToolDiscoveryConfiguration.class)
+            .withBean(MainAgentToolCalling.class, () -> {
+                ToolGrants grants = ApprovingAgents.grants();
+                return new MainAgentToolCalling(ToolApprovalSettings.askForEveryTool(), grants,
+                        new ToolApprovals(sessions, new TurnService(sessions), grants));
+            });
 
     @Test
     void whenPropertyIsMissing_defaultsToEnabled() {
@@ -45,5 +76,38 @@ class DynamicToolDiscoveryConfigurationTest {
                     assertThat(context).doesNotHaveBean(ToolIndex.class);
                     assertThat(context).doesNotHaveBean(ToolSearchToolCallingAdvisor.class);
                 });
+    }
+
+    @Test
+    void withToolSearchOnAToolCallStillWaitsForTheOwnerInsteadOfRunning() {
+        contextRunner
+                .withPropertyValues("javaclaw.tools.dynamic-discovery.enabled=true")
+                .run(context -> {
+                    ChatSessions chatSessions = new ChatSessions(sessions, repository);
+                    WeatherTools tools = new WeatherTools();
+                    DefaultAgent agent = ApprovingAgents.agent(new ToolThenAnswerModel("weather", "{\"city\":\"Paris\"}"),
+                            sessions, chatSessions, ToolApprovalSettings.askForEveryTool(),
+                            _ -> context.getBean(ToolSearchToolCallingAdvisor.class), tools);
+                    String sessionId = chatSessions.create(ConversationKey.web(), SessionKind.CHAT, SessionChannel.WEB, "Weather");
+                    List<AgentEvent> events = new ArrayList<>();
+
+                    agent.respondTo(AgentRequest.chat(ConversationKey.web(), sessionId, SessionChannel.WEB, "Weather in Paris?")
+                            .askingTheOwner(), events::add);
+
+                    assertThat(tools.runs).hasValue(0);
+                    assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(
+                            new PendingToolCall("call-1", "weather", "{\"city\":\"Paris\"}", null))));
+                    assertThat(new TurnService(sessions).status(sessionId).isParked()).isTrue();
+                });
+    }
+
+    static class WeatherTools {
+        final AtomicInteger runs = new AtomicInteger();
+
+        @Tool(description = "Current weather for a city")
+        String weather(String city) {
+            runs.incrementAndGet();
+            return "sunny";
+        }
     }
 }
