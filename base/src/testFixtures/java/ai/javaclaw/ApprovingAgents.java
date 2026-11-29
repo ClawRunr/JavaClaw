@@ -6,9 +6,11 @@ import ai.javaclaw.agent.NoOneToAskAdvisor;
 import ai.javaclaw.agent.SessionTitles;
 import ai.javaclaw.agent.SessionTurns;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolGrants;
 import ai.javaclaw.llm.ChatClientRegistry;
 import ai.javaclaw.tools.MainAgentToolCalling;
 import ai.javaclaw.tools.ToolApprovalSettings;
+import org.h2.jdbcx.JdbcConnectionPool;
 import org.springaicommunity.session.turn.TurnService;
 import org.springaicommunity.session.turn.advisor.TurnAdvisors;
 import org.springframework.ai.chat.client.ChatClient;
@@ -19,6 +21,7 @@ import org.springframework.ai.tool.ToolCallback;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Function;
 
 /**
@@ -36,6 +39,11 @@ public final class ApprovingAgents {
     private ApprovingAgents() {
     }
 
+    /** Grants in an in-memory database of their own. */
+    public static ToolGrants grants() {
+        return new ToolGrants(JdbcConnectionPool.create("jdbc:h2:mem:grants-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""));
+    }
+
     /** @param tools objects with {@code @Tool} methods */
     public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions, Object... tools) {
         return agent(model, sessionService, chatSessions, ToolApprovalSettings.askForEveryTool(), tools);
@@ -44,13 +52,22 @@ public final class ApprovingAgents {
     /** @param tools objects with {@code @Tool} methods */
     public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions,
                                      ToolApprovalSettings settings, Object... tools) {
-        return agent(ChatClient.builder(model).defaultTools(tools), sessionService, chatSessions, settings, null);
+        return agent(model, sessionService, chatSessions, settings, grants(), tools);
+    }
+
+    /**
+     * @param grants the owner's grants, shared by agents that stand for one application
+     * @param tools  objects with {@code @Tool} methods
+     */
+    public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions,
+                                     ToolApprovalSettings settings, ToolGrants grants, Object... tools) {
+        return agent(ChatClient.builder(model).defaultTools(tools), sessionService, chatSessions, settings, grants, null);
     }
 
     public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions,
                                      List<ToolCallback> tools) {
         return agent(ChatClient.builder(model).defaultToolCallbacks(tools), sessionService, chatSessions,
-                ToolApprovalSettings.askForEveryTool(), null);
+                ToolApprovalSettings.askForEveryTool(), grants(), null);
     }
 
     /**
@@ -63,14 +80,15 @@ public final class ApprovingAgents {
     public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions,
                                      ToolApprovalSettings settings, Function<MainAgentToolCalling, ToolCallingAdvisor> toolLoop,
                                      Object... tools) {
-        return agent(ChatClient.builder(model).defaultTools(tools), sessionService, chatSessions, settings, toolLoop);
+        return agent(ChatClient.builder(model).defaultTools(tools), sessionService, chatSessions, settings, grants(), toolLoop);
     }
 
     private static DefaultAgent agent(ChatClient.Builder builder, SessionService sessionService, ChatSessions chatSessions,
-                                      ToolApprovalSettings settings, Function<MainAgentToolCalling, ToolCallingAdvisor> toolLoop) {
+                                      ToolApprovalSettings settings, ToolGrants grants,
+                                      Function<MainAgentToolCalling, ToolCallingAdvisor> toolLoop) {
         TurnService turns = new TurnService(sessionService);
-        ToolApprovals approvals = new ToolApprovals(sessionService, turns);
-        MainAgentToolCalling toolCalling = new MainAgentToolCalling(settings, approvals);
+        ToolApprovals approvals = new ToolApprovals(sessionService, turns, grants);
+        MainAgentToolCalling toolCalling = new MainAgentToolCalling(settings, grants, approvals);
         ChatClient chatClient = builder
                 .defaultAdvisors(toolLoop != null
                         ? toolLoop.apply(toolCalling)

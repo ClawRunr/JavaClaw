@@ -1,6 +1,7 @@
 package ai.javaclaw.agent.session;
 
 import ai.javaclaw.agent.ChatSessions;
+import ai.javaclaw.agent.ToolGrants;
 import org.springaicommunity.session.turn.TurnService;
 import org.springframework.ai.session.SessionAttributes;
 import org.springframework.ai.session.SessionService;
@@ -37,6 +38,12 @@ public class SessionStoreConfiguration {
     @Bean
     TurnService turnService(SessionService sessionService) {
         return new TurnService(sessionService);
+    }
+
+    /** The owner's "Always allow" and "Always deny" grants, in the sessions database. */
+    @Bean
+    ToolGrants toolGrants(SessionDatabase sessionDatabase) {
+        return new ToolGrants(sessionDatabase.dataSource());
     }
 
     @Bean

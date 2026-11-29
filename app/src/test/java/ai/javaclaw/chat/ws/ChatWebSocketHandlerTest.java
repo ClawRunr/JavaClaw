@@ -1,5 +1,6 @@
 package ai.javaclaw.chat.ws;
 
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.chat.ChatChannel;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -142,12 +143,12 @@ class ChatWebSocketHandlerTest {
 
         handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-1", "decision", "allow"));
         handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-2", "decision", "deny"));
-        verify(chatChannel, never()).decide(anyString(), anyString(), anyBoolean());
+        verify(chatChannel, never()).decide(anyString(), anyString(), any(ToolDecision.class));
 
         answers.forEach(Runnable::run);
 
-        verify(chatChannel).decide("s1", "call-1", true);
-        verify(chatChannel).decide("s1", "call-2", false);
+        verify(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW_ONCE);
+        verify(chatChannel).decide("s1", "call-2", ToolDecision.DENY_ONCE);
     }
 
     @Test
@@ -160,14 +161,14 @@ class ChatWebSocketHandlerTest {
         answers.forEach(Runnable::run);
 
         assertThat(answers).isEmpty();
-        verify(chatChannel, never()).decide(anyString(), anyString(), anyBoolean());
+        verify(chatChannel, never()).decide(anyString(), anyString(), any(ToolDecision.class));
     }
 
     @Test
     void aToolDecisionOnACallThatIsNotPendingIsRefusedWithoutAnErrorFrame() throws Exception {
         when(chatChannel.isWebSession("s1")).thenReturn(true);
         doThrow(new IllegalArgumentException("Session s1 is not waiting for a decision on tool call call-1"))
-                .when(chatChannel).decide("s1", "call-1", true);
+                .when(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW_ONCE);
 
         handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-1", "decision", "allow"));
         answers.forEach(Runnable::run);

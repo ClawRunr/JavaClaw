@@ -32,7 +32,7 @@ class ToolApprovalTest {
     final TestSessionStore store = new TestSessionStore();
     final TurnService turns = new TurnService(store.service);
     /** Reads what the session waits on; the agent's own instance keeps the same session log. */
-    final ToolApprovals approvals = new ToolApprovals(store.service, turns);
+    final ToolApprovals approvals = new ToolApprovals(store.service, turns, store.grants);
     final ToolThenAnswerModel model = new ToolThenAnswerModel("weather", ARGUMENTS);
     final WeatherTools tools = new WeatherTools();
     final DefaultAgent agent = ApprovingAgents.agent(model, store.service, store.chatSessions, tools);

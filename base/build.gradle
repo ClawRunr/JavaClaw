@@ -34,9 +34,11 @@ dependencies {
     implementation 'com.h2database:h2'
     // The main agent with tool approval, wired as the application wires it, for the app's tests too
     testFixturesImplementation(platform(libs.bom.spring.ai))
+    testFixturesImplementation(platform(libs.bom.spring.boot))
     testFixturesImplementation 'org.springframework.ai:spring-ai-client-chat'
     testFixturesImplementation 'org.springframework.ai:spring-ai-session'
     testFixturesImplementation(libs.spring.ai.session.turn.advisor)
+    testFixturesImplementation 'com.h2database:h2'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.boot:spring-boot-starter-jdbc'

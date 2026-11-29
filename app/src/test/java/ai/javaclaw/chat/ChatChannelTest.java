@@ -6,6 +6,7 @@ import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ChatHistory;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.ApprovingAgents;
 import ai.javaclaw.agent.PendingToolCall;
 import ai.javaclaw.agent.ToolApprovalOutcome;
@@ -63,7 +64,7 @@ class ChatChannelTest {
     private final SessionService sessionService = DefaultSessionService.builder().sessionRepository(repository).build();
     private final ChatSessions chatSessions = new ChatSessions(sessionService, repository);
     private final Agent agent = mock(Agent.class);
-    private final ToolApprovals toolApprovals = new ToolApprovals(sessionService, new TurnService(sessionService));
+    private final ToolApprovals toolApprovals = new ToolApprovals(sessionService, new TurnService(sessionService), ApprovingAgents.grants());
     private final ChatChannel chatChannel = new ChatChannel(agent, new ChannelRegistry(), chatSessions,
             new ChatCommands(chatSessions), new ChatHistory(sessionService), toolApprovals, new ObjectMapper());
 
@@ -230,9 +231,9 @@ class ChatChannelTest {
         chatChannel.chat(first.shownSessionId(), "milk?");
         chatChannel.chat(second.shownSessionId(), "museums?");
 
-        // The web chat can ask the owner to approve tool calls
-        verify(agent).respondTo(eq(AgentRequest.chat(WEB, groceries, SessionChannel.WEB, "milk?").askingTheOwner()), any());
-        verify(agent).respondTo(eq(AgentRequest.chat(WEB, lisbon, SessionChannel.WEB, "museums?").askingTheOwner()), any());
+        // The web chat can ask the owner to approve tool calls, and offers lasting decisions
+        verify(agent).respondTo(eq(AgentRequest.chat(WEB, groceries, SessionChannel.WEB, "milk?").askingTheOwnerForGrants()), any());
+        verify(agent).respondTo(eq(AgentRequest.chat(WEB, lisbon, SessionChannel.WEB, "museums?").askingTheOwnerForGrants()), any());
     }
 
     @Test
@@ -302,21 +303,38 @@ class ChatChannelTest {
     }
 
     @Test
+    void theApprovalFrameOffersLastingDecisionsOnlyWhereTheTurnAllowsThem() throws IOException {
+        Tab tab = open("tab-1");
+        String parked = tab.shownSessionId();
+        PendingToolCall call = new PendingToolCall("call-1", "weather", "{}", null);
+        agentStreams(events -> {
+            events.accept(new AgentEvent.AwaitingApproval(List.of(call), true));
+            events.accept(new AgentEvent.AwaitingApproval(List.of(call), false));
+        });
+
+        chatChannel.chat(parked, "Weather?");
+
+        assertThat(tab.frames()).extracting(frame -> frame.get("data")).containsExactly(
+                List.of(Map.of("id", "call-1", "name", "weather", "input", "{}", "awaiting", true, "canGrant", true)),
+                List.of(Map.of("id", "call-1", "name", "weather", "input", "{}", "awaiting", true)));
+    }
+
+    @Test
     void aDecisionShowsItsOutcomeAndStreamsTheRestOfTheAnswerToTheSessionsTabs() throws IOException {
         Tab tab = open("tab-1");
         String parked = tab.shownSessionId();
         chatSessions.create(WEB, SessionKind.CHAT, SessionChannel.WEB, null);
         Tab otherSession = open("tab-2");
         doAnswer(invocation -> {
-            Consumer<AgentEvent> events = invocation.getArgument(4);
+            Consumer<AgentEvent> events = invocation.getArgument(5);
             events.accept(new AgentEvent.Decided("call-1", "weather", ToolApprovalOutcome.ALLOWED, true));
             events.accept(new AgentEvent.ToolResult("call-1", "weather", "sunny"));
             events.accept(new AgentEvent.Token("It is sunny."));
             events.accept(new AgentEvent.Done());
             return null;
-        }).when(agent).decide(eq(WEB), eq(parked), eq("call-1"), eq(true), any());
+        }).when(agent).decide(eq(WEB), eq(parked), eq("call-1"), eq(ToolDecision.ALLOW_ONCE), eq(true), any());
 
-        chatChannel.decide(parked, "call-1", true);
+        chatChannel.decide(parked, "call-1", ToolDecision.ALLOW_ONCE);
 
         assertThat(tab.frames()).extracting(frame -> frame.get("type")).containsExactly("decided", "toolResult", "chunk", "done");
         assertThat(tab.frames().getFirst()).containsEntry("data", Map.of("id", "call-1", "name", "weather", "outcome", "allowed"));
@@ -328,9 +346,9 @@ class ChatChannelTest {
     void aDecisionForASessionOfAnotherConversationIsRefused() {
         String telegram = chatSessions.active(TELEGRAM, SessionKind.CHAT, SessionChannel.TELEGRAM);
 
-        assertThatThrownBy(() -> chatChannel.decide(telegram, "call-1", true)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> chatChannel.decide("no-such-session", "call-1", true)).isInstanceOf(IllegalArgumentException.class);
-        verify(agent, never()).decide(any(), any(), any(), anyBoolean(), any());
+        assertThatThrownBy(() -> chatChannel.decide(telegram, "call-1", ToolDecision.ALLOW_ONCE)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> chatChannel.decide("no-such-session", "call-1", ToolDecision.ALLOW_ONCE)).isInstanceOf(IllegalArgumentException.class);
+        verify(agent, never()).decide(any(), any(), any(), any(ToolDecision.class), anyBoolean(), any());
     }
 
     @Test
@@ -349,6 +367,7 @@ class ChatChannelTest {
         List<Map<String, Object>> calls = new ObjectMapper().readValue(tools, List.class);
         assertThat(calls).singleElement().satisfies(call -> assertThat(call)
                 .containsEntry("id", "call-1").containsEntry("name", "weather").containsEntry("awaiting", true)
+                .containsEntry("canGrant", true)
                 .doesNotContainKey("resultAt"));
     }
 

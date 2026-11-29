@@ -307,7 +307,7 @@
                     // The session waits on this call: the answer goes on in this message once decided
                     parked[sessionId] = { article: article, body: body, group: group, segment: null };
                     if (call.awaiting) {
-                        showToolAwaiting(el, sessionId, call.id);
+                        showToolAwaiting(el, sessionId, call.id, call.canGrant);
                     } else {
                         decided(el, sessionId, call.id, call.decided, parked[sessionId]);
                     }
@@ -337,12 +337,30 @@
     // again.
     var awaiting = {}; // tool call key -> { el, sessionId }
 
+    // What the row says once a call is decided; a lasting decision names the tool it applies to.
     var OUTCOMES = {
-        allowed:       { cls: 'ar-tool--allowed',    label: 'allowed', note: 'Allowed' },
-        denied:        { cls: 'ar-tool--denied',     label: 'denied',  note: 'Denied: not run' },
-        moved_on:      { cls: 'ar-tool--unanswered', label: 'not run', note: 'Not run: you sent a new message' },
-        no_one_to_ask: { cls: 'ar-tool--unanswered', label: 'not run', note: 'Not run: no one could be asked' }
+        allowed:          { cls: 'ar-tool--allowed',    label: 'allowed', note: function () { return 'Allowed'; } },
+        allowed_always:   { cls: 'ar-tool--allowed',    label: 'allowed',
+                            note: function (name) { return 'Allowed. ' + name + ' will always run without asking.'; } },
+        allowed_by_grant: { cls: 'ar-tool--allowed',    label: 'allowed',
+                            note: function (name) { return 'Allowed. ' + name + ' always runs without asking.'; } },
+        denied:           { cls: 'ar-tool--denied',     label: 'denied',  note: function () { return 'Denied: not run'; } },
+        denied_always:    { cls: 'ar-tool--denied',     label: 'denied',
+                            note: function (name) { return 'Denied. ' + name + ' will never run.'; } },
+        denied_by_grant:  { cls: 'ar-tool--denied',     label: 'denied',
+                            note: function (name) { return 'Denied. ' + name + ' never runs.'; } },
+        moved_on:         { cls: 'ar-tool--unanswered', label: 'not run', note: function () { return 'Not run: you sent a new message'; } },
+        no_one_to_ask:    { cls: 'ar-tool--unanswered', label: 'not run', note: function () { return 'Not run: no one could be asked'; } }
     };
+
+    // The buttons of a waiting call: the decision each sends, and its label. The lasting ones only
+    // where the server offers them.
+    var DECISIONS = [
+        { value: 'allow',        label: 'Allow once' },
+        { value: 'allow_always', label: 'Always allow', lasting: true },
+        { value: 'deny',         label: 'Deny' },
+        { value: 'deny_always',  label: 'Always deny', lasting: true }
+    ];
 
     function renderApproval(sessionId, calls) {
         var turn = currentTurn(sessionId);
@@ -358,7 +376,7 @@
                 el = addToolRow(turn.group, call);
             }
             if (call.awaiting) {
-                showToolAwaiting(el, sessionId, call.id);
+                showToolAwaiting(el, sessionId, call.id, call.canGrant);
             } else if (call.decided) {
                 decided(el, sessionId, call.id, call.decided, turn);
             }
@@ -378,13 +396,13 @@
     function decided(el, sessionId, key, outcome, turn) {
         delete awaiting[key];
         showToolDecided(el, outcome);
-        if (outcome === 'allowed' && turn) {
+        if (OUTCOMES[outcome] && OUTCOMES[outcome].cls === 'ar-tool--allowed' && turn) {
             toolCalls[key] = { el: el, turn: turn, sessionId: sessionId, startedAt: Date.now() };
         }
     }
 
-    /** A row waiting for the owner: its full arguments open, with Allow and Deny. */
-    function showToolAwaiting(el, sessionId, key) {
+    /** A row waiting for the owner: its full arguments open, with the decisions it is offered. */
+    function showToolAwaiting(el, sessionId, key, canGrant) {
         el.classList.add('ar-tool--awaiting');
         el.querySelector('.ar-tool__time').textContent = 'waiting for you';
         var row = el.querySelector('.ar-tool__row');
@@ -397,8 +415,10 @@
         question.className = 'ar-tool__question';
         question.textContent = 'Run this tool?';
         actions.appendChild(question);
-        actions.appendChild(decisionButton(el, sessionId, key, 'allow', 'Allow'));
-        actions.appendChild(decisionButton(el, sessionId, key, 'deny', 'Deny'));
+        DECISIONS.forEach(function (decision) {
+            if (decision.lasting && !canGrant) return;
+            actions.appendChild(decisionButton(el, sessionId, key, decision.value, decision.label));
+        });
         el.querySelector('.ar-tool__detail').appendChild(actions);
         awaiting[key] = { el: el, sessionId: sessionId };
     }
@@ -406,7 +426,7 @@
     function decisionButton(el, sessionId, key, decision, label) {
         var button = document.createElement('button');
         button.type = 'button';
-        button.className = 'ar-tool__decide ar-tool__decide--' + decision;
+        button.className = 'ar-tool__decide ar-tool__decide--' + decision.replace('_', '-');
         button.textContent = label;
         button.addEventListener('click', function () {
             if (!socket) return;
@@ -426,7 +446,7 @@
         el.querySelector('.ar-tool__time').textContent = shown.label;
         var note = document.createElement('div');
         note.className = 'ar-tool__decision';
-        note.textContent = shown.note;
+        note.textContent = shown.note(el.querySelector('.ar-tool__name').textContent);
         var detail = el.querySelector('.ar-tool__detail');
         detail.insertBefore(note, detail.firstChild);
     }

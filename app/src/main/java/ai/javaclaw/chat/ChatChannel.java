@@ -12,6 +12,7 @@ import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.SessionTitles;
 import ai.javaclaw.agent.PendingToolCall;
 import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.channels.Channel;
 import ai.javaclaw.channels.ChannelMessageReceivedEvent;
 import ai.javaclaw.channels.ChannelRegistry;
@@ -37,6 +38,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -355,6 +357,8 @@ public class ChatChannel implements Channel {
             if (waiting != null && call.resultAt() == null) {
                 if (waiting.awaitsDecision()) {
                     tool.put("awaiting", true);
+                    // Only the web conversation's sessions are shown with their waiting calls
+                    tool.put("canGrant", true);
                 } else {
                     tool.put("decided", waiting.decided().value());
                 }
@@ -392,8 +396,8 @@ public class ChatChannel implements Channel {
         }
         channelRegistry.publishMessageReceivedEvent(new ChannelMessageReceivedEvent(getName(), message));
 
-        // The web chat can ask the owner: a tool call waits for their Allow or Deny
-        agent.respondTo(AgentRequest.chat(WEB, sessionId, SessionChannel.WEB, message).askingTheOwner(), frames(sessionId));
+        // The web chat can ask the owner: a tool call waits for their decision, which may be a lasting one
+        agent.respondTo(AgentRequest.chat(WEB, sessionId, SessionChannel.WEB, message).askingTheOwnerForGrants(), frames(sessionId));
     }
 
     /**
@@ -401,17 +405,20 @@ public class ChatChannel implements Channel {
      * showing the session shows the outcome; once no call waits any more, the answer goes on and is
      * streamed to them like any other.
      *
+     * The web chat offers "Always allow" and "Always deny" too.
+     *
      * @throws IllegalArgumentException if the session is not one of the web conversation's, does
      *                                  not wait on that call, or the call was decided already
      */
-    public void decide(String sessionId, String toolCallKey, boolean allow) {
+    public void decide(String sessionId, String toolCallKey, ToolDecision decision) {
         if (!isWebSession(sessionId)) {
             throw new IllegalArgumentException("Session " + sessionId + " is not one of the web chat's");
         }
         Consumer<AgentEvent> frames = frames(sessionId);
-        agent.decide(WEB, sessionId, toolCallKey, allow, event -> {
+        AtomicBoolean typing = new AtomicBoolean();
+        agent.decide(WEB, sessionId, toolCallKey, decision, true, event -> {
             frames.accept(event);
-            if (event instanceof AgentEvent.Decided decided && decided.resumes()) {
+            if (event instanceof AgentEvent.Decided decided && decided.resumes() && typing.compareAndSet(false, true)) {
                 sendHtmlTo(sessionId, Htmx.oobReplace("typing-indicator", ChatHtml.typingDots()));
             }
         });
@@ -426,7 +433,7 @@ public class ChatChannel implements Channel {
             case AgentEvent.ToolResult r -> frame(StreamFrameType.TOOL_RESULT, sessionId,
                     toolData(r.id(), r.name(), "output", r.output()));
             case AgentEvent.AwaitingApproval a -> frame(StreamFrameType.APPROVAL, sessionId, a.calls().stream()
-                    .map(ChatChannel::pendingData)
+                    .map(call -> pendingData(call, a.canGrant()))
                     .toList());
             case AgentEvent.Decided d -> frame(StreamFrameType.DECIDED, sessionId, decidedData(d));
             case AgentEvent.Done ignored -> frame(StreamFrameType.DONE, sessionId, null);
@@ -435,11 +442,17 @@ public class ChatChannel implements Channel {
         });
     }
 
-    /** A waiting call as an {@code approval} frame lists it: as a live {@code toolCall}, plus its state. */
-    private static Map<String, Object> pendingData(PendingToolCall call) {
+    /**
+     * A waiting call as an {@code approval} frame lists it: as a live {@code toolCall}, plus its
+     * state, and whether "Always allow" and "Always deny" are offered.
+     */
+    private static Map<String, Object> pendingData(PendingToolCall call, boolean canGrant) {
         Map<String, Object> data = toolData(call.key(), call.name(), "input", call.arguments());
         if (call.awaitsDecision()) {
             data.put("awaiting", true);
+            if (canGrant) {
+                data.put("canGrant", true);
+            }
         } else {
             data.put("decided", call.decided().value());
         }

@@ -8,23 +8,14 @@ import java.util.stream.Stream;
 
 /**
  * Which tools of the main agent run without the owner's confirmation and which never run, under
- * {@code agent.approval} in {@code application.yaml}. Every other tool asks.
+ * {@code agent.approval} in {@code application.yaml}. Every other tool asks, unless the owner
+ * granted it ({@code ToolGrants}); {@link MainAgentToolCalling} decides in which order.
  *
  * @param allow tool names that run without asking
  * @param deny  tool names that never run; a name in both lists is denied
  */
 @ConfigurationProperties(prefix = "agent.approval")
 public record ToolApprovalSettings(List<String> allow, List<String> deny) {
-
-    /** What a call of a tool gets. */
-    public enum Decision {
-        /** Refused without asking. */
-        DENY,
-        /** Runs without asking. */
-        ALLOW,
-        /** Waits for the owner's confirmation. */
-        ASK
-    }
 
     public ToolApprovalSettings {
         allow = allow == null ? List.of() : List.copyOf(allow);
@@ -36,12 +27,14 @@ public record ToolApprovalSettings(List<String> allow, List<String> deny) {
         return new ToolApprovalSettings(List.of(), List.of());
     }
 
-    /** In this order: a tool in {@code deny} is refused, one in {@code allow} runs, any other asks. */
-    public Decision decide(String toolName) {
-        if (deny.contains(toolName)) {
-            return Decision.DENY;
-        }
-        return allow.contains(toolName) ? Decision.ALLOW : Decision.ASK;
+    /** Whether the tool is in the deny list. */
+    public boolean denies(String toolName) {
+        return deny.contains(toolName);
+    }
+
+    /** Whether the tool is in the allow list. */
+    public boolean allows(String toolName) {
+        return allow.contains(toolName);
     }
 
     /** Every name in either list. */

@@ -1,6 +1,7 @@
 package ai.javaclaw.chat.ws;
 
 import ai.javaclaw.chat.ChatChannel;
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.chat.ChatHtml;
 import ai.javaclaw.chat.Htmx;
 import org.slf4j.Logger;
@@ -130,14 +131,10 @@ public class ChatWebSocketHandler extends TextWebSocketHandler {
     private void handleToolDecision(Map<String, Object> payload) {
         String sessionId = webSession(payload);
         String toolCallKey = text(payload, "key");
-        boolean allow = switch (text(payload, "decision")) {
-            case "allow" -> true;
-            case "deny" -> false;
-            default -> throw new IllegalArgumentException("Unknown decision " + payload.get("decision"));
-        };
+        ToolDecision decision = ToolDecision.of(text(payload, "decision"));
         concurrentChatExecutor.execute(() -> {
             try {
-                chatChannel.decide(sessionId, toolCallKey, allow);
+                chatChannel.decide(sessionId, toolCallKey, decision);
             } catch (IllegalArgumentException ex) {
                 // Not waiting on that call, decided already, or another conversation's session
                 log.warn("Refused WebChat toolDecision request: {}", ex.getMessage());
