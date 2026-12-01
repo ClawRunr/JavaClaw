@@ -21,16 +21,16 @@ JavaClaw is a Java-based personal AI assistant that runs on your own devices. It
 | Layer | Technology |
 |---|---|
 | Language | Java 25 |
-| Framework | Spring Boot 4.0.3, Spring Modulith 2.0.3 |
-| LLM | Spring AI 2.0.0-SNAPSHOT (OpenAI, Anthropic, Ollama) |
+| Framework | Spring Boot 4.2.0, Spring Modulith 2.2.0 |
+| LLM | Spring AI 2.1.0 (OpenAI, Anthropic, Ollama) |
 | Agent | Spring AI Agent Utils |
 | MCP | Spring AI MCP Client |
-| Jobs | JobRunr 8.5.0 |
+| Jobs | JobRunr 8.6.1 |
 | Database | H2 (embedded, file-backed) |
 | Templating | Pebble 4.1.1 |
 | Frontend | htmx 2.0.8 + Bulma 1.0.4 |
-| Discord | JDA 6.1.1 |
-| Telegram | Telegrambots 9.4.0 |
+| Discord | JDA 6.4.1 |
+| Telegram | Telegrambots 9.5.0 |
 
 ## Project Structure
 
