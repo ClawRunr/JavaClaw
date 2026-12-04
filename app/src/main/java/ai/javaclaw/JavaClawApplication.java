@@ -12,14 +12,24 @@ import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 @SpringBootApplication
 public class JavaClawApplication {
 
     private static final Logger log = LoggerFactory.getLogger(JavaClawApplication.class);
-    private static ConfigurableApplicationContext applicationContext;
+    private static volatile ConfigurableApplicationContext applicationContext;
+    // Static, so it outlives the context it restarts
+    private static final RestartDebouncer restartDebouncer = new RestartDebouncer(Duration.ofSeconds(2), JavaClawApplication::restart);
 
     public static void main(String[] args) {
         applicationContext = SpringApplication.run(JavaClawApplication.class, args);
+    }
+
+    private static void restart() {
+        ApplicationArguments args = applicationContext.getBean(ApplicationArguments.class);
+        applicationContext.close();
+        applicationContext = SpringApplication.run(JavaClawApplication.class, args.getSourceArgs());
     }
 
     @Component
@@ -44,20 +54,8 @@ public class JavaClawApplication {
 
         @EventListener
         public void on(ConfigurationChangedEvent configurationChangedEvent) {
-            ApplicationArguments args = applicationContext.getBean(ApplicationArguments.class);
-
-            Thread thread = new Thread(() -> {
-                try {
-                    Thread.sleep(2000);
-                    applicationContext.close();
-                    applicationContext = SpringApplication.run(JavaClawApplication.class, args.getSourceArgs());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-            });
-
-            thread.setDaemon(false);
-            thread.start();
+            // Onboarding publishes several events in a row: restart once, after the last one
+            restartDebouncer.requestRestart();
         }
     }
 }
