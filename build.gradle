@@ -42,6 +42,12 @@ configure(subprojects.findAll { it.buildFile.exists() }) {
             }
         }
 
+        // Keep parameter names: Spring AI builds @Tool input schemas from them. The Spring Boot plugin only adds
+        // this flag to the projects that apply it (app).
+        tasks.withType(JavaCompile).configureEach {
+            options.compilerArgs.add('-parameters')
+        }
+
         tasks.named('test') {
             useJUnitPlatform()
         }

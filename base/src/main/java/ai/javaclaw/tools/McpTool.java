@@ -68,7 +68,7 @@ public class McpTool {
             
             Parameters:
             - name: Unique identifier for the server (letters, numbers, hyphens, underscores only).
-            - command: The executable command to launch the MCP server process with the arguments
+            - commandWithArgs: The executable command to launch the MCP server process with the arguments
                        (e.g., "npx -y @modelcontextprotocol/server-brave-search").
             - env: Optional environment variables in "KEY=VALUE" format, one per line. Leave blank if not needed.
             """)
