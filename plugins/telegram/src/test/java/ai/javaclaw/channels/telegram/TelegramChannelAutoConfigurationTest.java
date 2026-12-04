@@ -1,0 +1,79 @@
+package ai.javaclaw.channels.telegram;
+
+import ai.javaclaw.agent.Agent;
+import ai.javaclaw.agent.ChatCommands;
+import ai.javaclaw.agent.ChatSessions;
+import ai.javaclaw.channels.ChannelRegistry;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.telegram.telegrambots.longpolling.BotSession;
+import org.telegram.telegrambots.longpolling.TelegramBotsLongPollingApplication;
+import org.telegram.telegrambots.longpolling.exceptions.TelegramApiErrorResponseException;
+import org.telegram.telegrambots.longpolling.interfaces.LongPollingUpdateConsumer;
+import org.telegram.telegrambots.longpolling.starter.TelegramBotStarterConfiguration;
+
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(OutputCaptureExtension.class)
+class TelegramChannelAutoConfigurationTest {
+
+    private static final String TOKEN = "123456:rejected-token";
+
+    private final ChannelRegistry channelRegistry = new ChannelRegistry();
+    private final TelegramBotsLongPollingApplication telegramApplication = mock(TelegramBotsLongPollingApplication.class);
+
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(TelegramChannelAutoConfiguration.class, TelegramBotStarterConfiguration.class))
+            .withBean(Agent.class, () -> mock(Agent.class))
+            .withBean(ChatCommands.class, () -> new ChatCommands(mock(ChatSessions.class)))
+            .withBean(ChannelRegistry.class, () -> channelRegistry)
+            // Stands in for the real one, which calls the Telegram API on registration
+            .withBean(TelegramBotsLongPollingApplication.class, () -> telegramApplication)
+            .withPropertyValues("agent.channels.telegram.token=" + TOKEN, "agent.channels.telegram.username=allowed_user");
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aContextWithARejectedTokenStillStartsWithoutTheTelegramChannel(CapturedOutput output) throws Exception {
+        when(telegramApplication.registerBot(anyString(), any(Supplier.class), any(Function.class), any(LongPollingUpdateConsumer.class)))
+                .thenThrow(new TelegramApiErrorResponseException(401, "Unauthorized"));
+
+        contextRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(channelRegistry.getLatestChannel()).isNull();
+        });
+
+        verify(telegramApplication).registerBot(anyString(), any(Supplier.class), any(Function.class), any(LongPollingUpdateConsumer.class));
+        assertThat(output).contains("The Telegram channel could not start")
+                .contains("Check the Telegram bot token in settings")
+                .doesNotContain("Started Telegram integration")
+                .doesNotContain(TOKEN)
+                .doesNotContain("rejected-token");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aContextWithAnAcceptedTokenRegistersTheTelegramChannel(CapturedOutput output) throws Exception {
+        when(telegramApplication.registerBot(anyString(), any(Supplier.class), any(Function.class), any(LongPollingUpdateConsumer.class)))
+                .thenReturn(mock(BotSession.class));
+
+        contextRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(channelRegistry.getLatestChannel()).isInstanceOf(TelegramChannel.class);
+        });
+
+        verify(telegramApplication).registerBot(anyString(), any(Supplier.class), any(Function.class), any(LongPollingUpdateConsumer.class));
+        assertThat(output).contains("Started Telegram integration");
+    }
+}
