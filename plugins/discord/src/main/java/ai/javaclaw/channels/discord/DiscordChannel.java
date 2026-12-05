@@ -38,7 +38,6 @@ public class DiscordChannel extends ListenerAdapter implements Channel {
         this.chatCommands = chatCommands;
         this.channelRegistry = channelRegistry;
         channelRegistry.registerChannel(this);
-        log.info("Started Discord integration");
     }
 
     @Override

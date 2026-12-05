@@ -2,7 +2,7 @@ package ai.javaclaw.channels;
 
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -14,29 +14,33 @@ public class ChannelRegistry {
     private String defaultChannelName;
 
     public ChannelRegistry() {
-        this.channels = new HashMap<>();
+        // Keeps registration order, so a removed default falls back to the earliest remaining channel
+        this.channels = new LinkedHashMap<>();
         this.lastChannelMessage = new AtomicReference<>();
     }
 
-    public void registerChannel(Channel channel) {
+    public synchronized void registerChannel(Channel channel) {
         channels.put(channel.getName(), channel);
         if (channels.size() == 1) {
             this.defaultChannelName = channel.getName();
         }
     }
 
-    public void unregisterChannel(Channel channel) {
+    public synchronized void unregisterChannel(Channel channel) {
         channels.remove(channel.getName());
+        if (channel.getName().equals(defaultChannelName)) {
+            defaultChannelName = channels.keySet().stream().findFirst().orElse(null);
+        }
     }
 
-    public Channel getLatestChannel() {
+    public synchronized Channel getLatestChannel() {
         if (lastChannelMessage.get() != null) {
             return channels.get(lastChannelMessage.get().getChannel());
         }
         return channels.get(defaultChannelName);
     }
 
-    public void publishMessageReceivedEvent(ChannelMessageReceivedEvent event) {
+    public synchronized void publishMessageReceivedEvent(ChannelMessageReceivedEvent event) {
         lastChannelMessage.set(event);
     }
 }

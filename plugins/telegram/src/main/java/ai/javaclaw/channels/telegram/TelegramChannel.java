@@ -61,7 +61,6 @@ public class TelegramChannel implements Channel, SpringLongPollingBot, LongPolli
         this.chatCommands = chatCommands;
         this.channelRegistry = channelRegistry;
         channelRegistry.registerChannel(this);
-        LOGGER.info("Started Telegram integration");
     }
 
     @Override
