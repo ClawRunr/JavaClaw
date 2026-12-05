@@ -50,7 +50,11 @@ public class JavaClawApplication {
                 try {
                     Thread.sleep(2000);
                     applicationContext.close();
-                    applicationContext = SpringApplication.run(JavaClawApplication.class, args.getSourceArgs());
+                    // Spike: in AOT mode SpringApplication finds the generated initializer through the main class,
+                    // which it otherwise deduces from a 'main' frame that this thread does not have.
+                    SpringApplication application = new SpringApplication(JavaClawApplication.class);
+                    application.setMainApplicationClass(JavaClawApplication.class);
+                    applicationContext = application.run(args.getSourceArgs());
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }

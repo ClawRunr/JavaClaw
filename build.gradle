@@ -1,5 +1,7 @@
 plugins {
     alias(libs.plugins.spring.boot) apply false
+    // Must share Spring Boot's classloader, or Boot's NativeImagePluginAction never sees the plugin and skips processAot.
+    alias(libs.plugins.graalvm.native) apply false
 }
 
 description = 'JavaClaw'

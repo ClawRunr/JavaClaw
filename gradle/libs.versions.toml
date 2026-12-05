@@ -45,3 +45,5 @@ webjars-bulma-timeline = { module = "org.webjars.npm:bulma-timeline", version = 
 spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
 jib = { id = "com.google.cloud.tools.jib", version = "3.5.3" }
 vaadin = { id = "com.vaadin", version.ref = "vaadin" }
+# Spring Boot 4.2 manages native-build-tools-plugin.version 1.1.18
+graalvm-native = { id = "org.graalvm.buildtools.native", version = "1.1.18" }

@@ -1,0 +1,171 @@
+{
+  "reflection": [
+    {
+      "type": "com.vladsch.flexmark.util.sequence.LineAppendable$Options"
+    },
+    {
+      "type": "com.vladsch.flexmark.util.sequence.LineInfo$Flags"
+    },
+    {
+      "type": "ai.javaclaw.tools.AutoDiscoveredTool"
+    },
+    {
+      "type": "ai.javaclaw.tools.CheckListTool"
+    },
+    {
+      "type": "ai.javaclaw.tools.CheckListTool$CheckList"
+    },
+    {
+      "type": "ai.javaclaw.tools.CheckListTool$CheckList$CheckListItem"
+    },
+    {
+      "type": "ai.javaclaw.tools.CheckListTool$CheckList$Status"
+    },
+    {
+      "type": "ai.javaclaw.tools.JavaClawTaskTool",
+      "methods": [
+        {
+          "name": "createTask",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.String"
+          ]
+        },
+        {
+          "name": "listRecurringTasks",
+          "parameterTypes": []
+        },
+        {
+          "name": "scheduleRecurringTask",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.String",
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "ai.javaclaw.tools.McpTool"
+    },
+    {
+      "type": "ai.javaclaw.tools.brave.BraveOnboardingProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "org.springframework.core.env.Environment"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "ai.javaclaw.tools.brave.BraveWebSearchAutoConfiguration",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": []
+        },
+        {
+          "name": "autoDiscoveredBraveWebSearchTool",
+          "parameterTypes": [
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "ai.javaclaw.tools.playwright.PlaywrightOnboardingProvider",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "org.springframework.core.env.Environment"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.BraveWebSearchTool",
+      "methods": [
+        {
+          "name": "webSearch",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.util.List",
+            "java.util.List"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.FileSystemTools",
+      "methods": [
+        {
+          "name": "read",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.Integer",
+            "java.lang.Integer"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.GlobTool"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.GrepTool"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.GrepTool$OutputMode"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.ShellTools"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.SkillsTool$SkillsInput"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.SmartWebFetchTool",
+      "methods": [
+        {
+          "name": "webFetch",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.String"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.SmartWebFetchTool$DefaultDomainCanFetchChecker$DomainSafetyResponse",
+      "methods": [
+        {
+          "name": "<init>",
+          "parameterTypes": [
+            "java.lang.String",
+            "java.lang.Boolean"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.TodoWriteTool"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.TodoWriteTool$Todos"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.TodoWriteTool$Todos$Status"
+    },
+    {
+      "type": "org.springaicommunity.agent.tools.TodoWriteTool$Todos$TodoItem"
+    }
+  ],
+  "resources": [
+    {
+      "glob": "EmojiReference.txt"
+    }
+  ]
+}

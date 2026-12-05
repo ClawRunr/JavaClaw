@@ -2,6 +2,8 @@ plugins {
     id 'java-library'
     id 'org.springframework.boot'
     alias(libs.plugins.jib)
+    // Spike: GraalVM native image. Spring Boot reacts to this plugin with processAot + nativeCompile.
+    alias(libs.plugins.graalvm.native)
 }
 
 dependencies {
@@ -88,6 +90,30 @@ jib {
             permissions = [
                     '/workspace': '755'
             ]
+        }
+    }
+}
+
+graalvmNative {
+    // Use the GraalVM named by GRAALVM_HOME/JAVA_HOME instead of a Gradle toolchain (compileJava keeps Corretto 25).
+    toolchainDetection = false
+    binaries {
+        main {
+            imageName = 'javaclaw'
+            // Without this NBT 1.1 silently builds a shared library (--shared); Spring Boot 4.2 does not set it.
+            mainClass = 'ai.javaclaw.JavaClawApplication'
+            // app applies java-library, for which NBT defaults the main binary to a shared library (--shared).
+            sharedLibrary = false
+            buildArgs.add('-H:+ReportExceptionStackTraces')
+            // GraalVM 25.0.2 ran out of builder heap at the default (~38% of RAM) on a 24 GiB machine
+            if (providers.gradleProperty('nativeHeap').isPresent()) {
+                jvmArgs.add('-Xmx' + providers.gradleProperty('nativeHeap').get())
+            }
+            // Spike: '--exact-reachability-metadata' with -XX:MissingRegistrationReportingMode=Warn lists every missing
+            // registration at run time. Do not ship it: the default mode (Throw) makes harmless probes fatal.
+            if (providers.gradleProperty('nativeExact').isPresent()) {
+                buildArgs.add('--exact-reachability-metadata')
+            }
         }
     }
 }
