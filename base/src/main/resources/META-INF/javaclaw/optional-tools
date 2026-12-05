@@ -1,3 +1,0 @@
-# Tools that only exist while tool search is switched on (javaclaw.tools.dynamic-discovery.enabled):
-# agent.approval may name them without a startup warning while it is off.
-org.springframework.ai.tool.toolsearch.ToolSearchTool

@@ -121,7 +121,6 @@ public class MainChatClientProvider {
             }
 
             List<ToolCallback> tools = tools();
-            mainAgentToolCalling.checkToolNames(tools.stream().map(tool -> tool.getToolDefinition().name()).toList());
 
             builder.defaultAdvisors(new SimpleLoggerAdvisor())
                     .defaultSystem(p -> p.text(agentPrompt).param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info()))

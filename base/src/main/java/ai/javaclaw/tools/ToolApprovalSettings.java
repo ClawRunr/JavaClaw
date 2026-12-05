@@ -3,8 +3,6 @@ package ai.javaclaw.tools;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.util.List;
-import java.util.Set;
-import java.util.stream.Stream;
 
 /**
  * Which tools of the main agent run without the owner's confirmation and which never run, under
@@ -35,10 +33,5 @@ public record ToolApprovalSettings(List<String> allow, List<String> deny) {
     /** Whether the tool is in the allow list. */
     public boolean allows(String toolName) {
         return allow.contains(toolName);
-    }
-
-    /** Every name in either list. */
-    Set<String> names() {
-        return Set.copyOf(Stream.concat(allow.stream(), deny.stream()).toList());
     }
 }

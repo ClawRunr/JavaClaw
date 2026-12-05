@@ -1,7 +1,6 @@
 package ai.javaclaw.agent;
 
 import ai.javaclaw.ApprovingAgents;
-import ai.javaclaw.tools.MainAgentToolCalling;
 import ai.javaclaw.tools.ToolApprovalSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -237,16 +236,6 @@ class ToolGrantsTest {
         assertThat(grants.active()).isEmpty();
         assertThat(turns.status(sessionId).isParked()).isTrue();
         assertThat(tools.runs).hasValue(0);
-    }
-
-    @Test
-    void aGrantForAToolTheMainAgentDoesNotHaveIsWarnedAboutAtStartup(CapturedOutput output) {
-        grants.grant("weathr", ToolGrants.Effect.DENY);
-        grants.grant("weather", ToolGrants.Effect.ALLOW);
-        MainAgentToolCalling toolCalling = new MainAgentToolCalling(ToolApprovalSettings.askForEveryTool(), grants, store.toolApprovals);
-
-        assertThat(toolCalling.checkToolNames(List.of("weather"))).containsExactly("weathr");
-        assertThat(output).contains("A tool permission grant is for the tool 'weathr'").doesNotContain("for the tool 'weather'");
     }
 
     /** The tool's active grant as stored, with its uses as they are now. */

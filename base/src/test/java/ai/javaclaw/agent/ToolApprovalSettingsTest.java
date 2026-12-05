@@ -1,7 +1,6 @@
 package ai.javaclaw.agent;
 
 import ai.javaclaw.ApprovingAgents;
-import ai.javaclaw.tools.MainAgentToolCalling;
 import ai.javaclaw.tools.ToolApprovalSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -103,26 +102,6 @@ class ToolApprovalSettingsTest {
         assertThat(tools.weatherRuns).hasValue(1);
         assertThat(other).isEqualTo(ToolThenAnswerModel.answerFor(ToolApprovals.NO_ONE_TO_ASK_MESSAGE));
         assertThat(tools.forecastRuns).hasValue(0);
-    }
-
-    @Test
-    void anUnknownNameInEitherListIsWarnedAboutAtStartup(CapturedOutput output) {
-        MainAgentToolCalling toolCalling = new MainAgentToolCalling(
-                new ToolApprovalSettings(List.of("weather", "Raed"), List.of("Wirte", "forecast")), store.grants, store.toolApprovals);
-
-        assertThat(toolCalling.checkToolNames(List.of("weather", "forecast", "Read", "Write"))).containsExactly("Raed", "Wirte");
-        assertThat(output).contains("agent.approval names the tool 'Raed'").contains("agent.approval names the tool 'Wirte'")
-                .doesNotContain("tool 'weather'").doesNotContain("tool 'forecast'");
-    }
-
-    @Test
-    void aToolOfASourceThatIsSwitchedOffIsNotWarnedAbout(CapturedOutput output) {
-        // Tool search is off here: its tool is not registered, but its class is listed as optional
-        MainAgentToolCalling toolCalling = new MainAgentToolCalling(
-                new ToolApprovalSettings(List.of("toolSearchTool"), List.of()), store.grants, store.toolApprovals);
-
-        assertThat(toolCalling.checkToolNames(List.of("Read"))).isEmpty();
-        assertThat(output).doesNotContain("agent.approval names the tool");
     }
 
     record Answer(String text) {}
