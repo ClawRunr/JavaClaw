@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -121,29 +120,16 @@ public class DefaultAgent implements Agent {
 
     /**
      * Runs a turn that brings new text. When the session is parked on tool calls, the turn advisor
-     * denies them first because the owner moved on; that is logged and reported as soon as the turn
-     * reports anything, or when it ends.
+     * always denies them first because the owner moved on, so they are logged and reported before
+     * the turn.
      */
     private <T> T newText(String sessionId, Consumer<AgentEvent> events, Function<Consumer<AgentEvent>, T> turn) {
-        String questionId = approvals.pendingQuestion(sessionId).orElse(null);
-        if (questionId == null) {
-            return turn.apply(events);
+        List<PendingToolCall> waiting = approvals.pending(sessionId);
+        if (!waiting.isEmpty()) {
+            approvals.movedOnFrom(sessionId, waiting);
+            waiting.forEach(call -> events.accept(new AgentEvent.Decided(call.key(), call.name(), ToolApprovalOutcome.MOVED_ON, false)));
         }
-        AtomicBoolean checked = new AtomicBoolean();
-        Runnable movedOn = () -> {
-            if (checked.compareAndSet(false, true)) {
-                approvals.movedOn(sessionId, questionId).forEach(call -> events.accept(
-                        new AgentEvent.Decided(call.key(), call.name(), ToolApprovalOutcome.MOVED_ON, false)));
-            }
-        };
-        try {
-            return turn.apply(event -> {
-                movedOn.run();
-                events.accept(event);
-            });
-        } finally {
-            movedOn.run();
-        }
+        return turn.apply(events);
     }
 
     /** Reports the calls the session now waits on, if it does. */

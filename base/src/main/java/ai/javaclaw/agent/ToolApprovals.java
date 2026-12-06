@@ -2,15 +2,11 @@ package ai.javaclaw.agent;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springaicommunity.session.turn.Answer;
 import org.springaicommunity.session.turn.Question;
 import org.springaicommunity.session.turn.ToolConfirmationQuestion;
-import org.springaicommunity.session.turn.TurnEventTypes;
 import org.springaicommunity.session.turn.TurnService;
-import org.springaicommunity.session.turn.advisor.TurnStatusAdvisor;
 import org.springframework.ai.model.tool.ToolCallDecision;
 import org.springframework.ai.model.tool.ToolCallDecisions;
-import org.springframework.ai.session.EventFilter;
 import org.springframework.ai.session.Session;
 import org.springframework.ai.session.SessionEvent;
 import org.springframework.ai.session.SessionService;
@@ -20,8 +16,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -52,16 +46,6 @@ public class ToolApprovals {
 
     /** What the model is told about a call nobody could be asked about. */
     public static final String NO_ONE_TO_ASK_MESSAGE = "No one could be asked to approve this action here, so it was not run.";
-
-    /**
-     * The newest question and answer events of a session. The turn that moved on from a question
-     * answers it first and asks at most one new question, so its answer and the question are
-     * among them. (The library's own filter reads only the newest one.)
-     */
-    private static final EventFilter RECENT_QUESTIONS_AND_ANSWERS = EventFilter.builder()
-            .eventTypes(Set.of(TurnEventTypes.QUESTION, TurnEventTypes.ANSWER))
-            .lastN(8)
-            .build();
 
     private final SessionService sessionService;
     private final TurnService turns;
@@ -177,48 +161,12 @@ public class ToolApprovals {
     }
 
     /**
-     * The question a parked session waits on, to check after a new message went to it whether the
-     * message moved on from it ({@link #movedOn}).
-     *
-     * @return empty when the session is not parked on tool calls
+     * The owner sent new text instead of deciding: the turn advisor denies the waiting calls, so
+     * none of them runs. Logs each and forgets the decisions made so far.
      */
-    Optional<String> pendingQuestion(String sessionId) {
-        return Optional.ofNullable(asked(sessionId)).map(Asked::questionId);
-    }
-
-    /**
-     * Whether a new message moved on from the question: the turn advisor closed it with every call
-     * denied for that reason. Logs each call that waited, once.
-     *
-     * @return the calls that were not run, empty when the question is still open or was answered
-     * another way (a decision that landed first)
-     */
-    List<PendingToolCall> movedOn(String sessionId, String questionId) {
-        List<SessionEvent> events = sessionService.getEvents(sessionId, RECENT_QUESTIONS_AND_ANSWERS);
-        SessionEvent question = events.stream().filter(event -> event.getId().equals(questionId)).findFirst().orElse(null);
-        Answer answer = events.stream()
-                .filter(event -> TurnEventTypes.ANSWER.equals(event.getType()))
-                .map(Answer::from)
-                .filter(candidate -> candidate.questionEventId().equals(questionId))
-                .findFirst()
-                .orElse(null);
-        if (question == null || answer == null || !(answer.value() instanceof List<?>)) {
-            return List.of();
-        }
-        boolean abandoned = ToolConfirmationQuestion.decisions(answer).decisions().stream()
-                .allMatch(decision -> !decision.allowed() && TurnStatusAdvisor.ABANDONED_DENY_MESSAGE.equals(decision.message()));
-        if (!abandoned) {
-            return List.of();
-        }
-        decided.computeIfPresent(sessionId, (_, decisions) -> decisions.questionId().equals(questionId) ? null : decisions);
-        List<PendingToolCall> notRun = new ArrayList<>();
-        for (ToolConfirmationQuestion.ToolCall call : ToolConfirmationQuestion.from(question).toolCalls()) {
-            if (call.awaitingDecision()) {
-                log(sessionId, call.key(), call.name(), ToolApprovalOutcome.MOVED_ON);
-                notRun.add(new PendingToolCall(call.key(), call.name(), call.arguments(), ToolApprovalOutcome.MOVED_ON));
-            }
-        }
-        return notRun;
+    void movedOnFrom(String sessionId, List<PendingToolCall> waiting) {
+        decided.remove(sessionId);
+        waiting.forEach(call -> log(sessionId, call.key(), call.name(), ToolApprovalOutcome.MOVED_ON));
     }
 
     /**
