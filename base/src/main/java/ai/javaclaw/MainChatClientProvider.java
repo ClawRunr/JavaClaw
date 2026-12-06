@@ -9,7 +9,6 @@ import ai.javaclaw.tools.AgentEnvironment;
 import ai.javaclaw.tools.AutoDiscoveredTool;
 import ai.javaclaw.tools.CheckListTool;
 import ai.javaclaw.tools.McpTool;
-import ai.javaclaw.tools.MainAgentToolCalling;
 import ai.javaclaw.tools.JavaClawTaskTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,7 +58,7 @@ public class MainChatClientProvider {
 
     private final ChatClientRegistry registry;
     private final SessionService sessionService;
-    private final MainAgentToolCalling mainAgentToolCalling;
+    private final ToolCallingManager toolCallingManager;
     private final ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider;
     private final SyncMcpToolCallbackProvider mcpToolProvider;
     private final TaskManager taskManager;
@@ -73,7 +72,7 @@ public class MainChatClientProvider {
 
     public MainChatClientProvider(ChatClientRegistry registry,
                                   SessionService sessionService,
-                                  MainAgentToolCalling mainAgentToolCalling,
+                                  ToolCallingManager toolCallingManager,
                                   ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider,
                                   SyncMcpToolCallbackProvider mcpToolProvider,
                                   TaskManager taskManager,
@@ -84,7 +83,7 @@ public class MainChatClientProvider {
                                   @Value("${agent.skills.paths}") List<Resource> skillPaths) {
         this.registry = registry;
         this.sessionService = sessionService;
-        this.mainAgentToolCalling = mainAgentToolCalling;
+        this.toolCallingManager = toolCallingManager;
         this.toolSearchAdvisorProvider = toolSearchAdvisorProvider;
         this.mcpToolProvider = mcpToolProvider;
         this.taskManager = taskManager;
@@ -107,7 +106,6 @@ public class MainChatClientProvider {
 
             String agentPrompt = readSystemPrompt();
             // One manager for the tool loop and for the allowed calls of a resumed turn, so they run alike
-            ToolCallingManager toolCallingManager = mainAgentToolCalling.toolCallingManager();
             ToolCallingAdvisor toolCallAdvisor = toolSearchAdvisorProvider.getIfAvailable();
             if (toolCallAdvisor == null) {
                 toolCallAdvisor = ToolCallingAdvisor.builder()

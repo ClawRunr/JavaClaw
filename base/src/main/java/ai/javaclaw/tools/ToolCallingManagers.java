@@ -4,7 +4,7 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 
 /**
  * The {@link ToolCallingManager}s the agents' tool-calling advisors run tools with. The main
- * agent's, with tool approval, is {@link MainAgentToolCalling}'s.
+ * agent's, with tool approval, is {@link PolicyToolCallingManager}.
  */
 public final class ToolCallingManagers {
 

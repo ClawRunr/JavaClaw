@@ -17,11 +17,13 @@ import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.metadata.ToolMetadata;
+import org.springframework.stereotype.Component;
 
 import java.util.List;
 
 /**
- * The main agent's tool-calling manager with tool approval applied. A call of a tool is decided in
+ * The main agent's tool-calling manager with tool approval applied, shared by its tool loop (the
+ * plain one or tool search's) and the turn advisors that run the allowed calls of a resumed turn. A call of a tool is decided in
  * this order:
  * <ol>
  *   <li>the tool is in the deny list ({@link ToolApprovalSettings}): refused without asking;</li>
@@ -35,7 +37,8 @@ import java.util.List;
  * result, or {@link ToolApprovals#NO_ONE_TO_ASK_MESSAGE} when nobody could be asked. A refused call and one decided by a grant are logged once they ran (a batch that waits
  * runs none).
  */
-final class PolicyToolCallingManager implements ToolCallingManager {
+@Component
+public final class PolicyToolCallingManager implements ToolCallingManager {
 
     /** How a call of a tool is decided, and whether a grant decides it. */
     record Verdict(Kind kind, boolean byGrant) {
@@ -50,7 +53,7 @@ final class PolicyToolCallingManager implements ToolCallingManager {
     private final ToolGrants grants;
     private final ToolApprovals approvals;
 
-    PolicyToolCallingManager(ToolApprovalSettings settings, ToolGrants grants, ToolApprovals approvals) {
+    public PolicyToolCallingManager(ToolApprovalSettings settings, ToolGrants grants, ToolApprovals approvals) {
         this.settings = settings;
         this.grants = grants;
         this.approvals = approvals;

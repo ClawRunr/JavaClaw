@@ -2,6 +2,7 @@ package ai.javaclaw;
 
 import ai.javaclaw.tasks.TaskManager;
 import ai.javaclaw.tools.JavaClawTaskTool;
+import ai.javaclaw.tools.ToolApprovalSettings;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -10,12 +11,14 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.model.SpringAIModelProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.List;
 
 @Configuration
+@EnableConfigurationProperties(ToolApprovalSettings.class)
 public class JavaClawConfiguration {
 
     public static final String AGENT_MD = "AGENT.private.md";

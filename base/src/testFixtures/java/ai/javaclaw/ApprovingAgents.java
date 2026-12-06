@@ -7,7 +7,7 @@ import ai.javaclaw.agent.SessionTurns;
 import ai.javaclaw.agent.ToolApprovals;
 import ai.javaclaw.agent.ToolGrants;
 import ai.javaclaw.llm.ChatClientRegistry;
-import ai.javaclaw.tools.MainAgentToolCalling;
+import ai.javaclaw.tools.PolicyToolCallingManager;
 import ai.javaclaw.tools.ToolApprovalSettings;
 import org.h2.jdbcx.JdbcConnectionPool;
 import org.springaicommunity.session.turn.TurnService;
@@ -15,6 +15,7 @@ import org.springaicommunity.session.turn.advisor.TurnAdvisors;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.tool.ToolCallback;
 
@@ -25,7 +26,7 @@ import java.util.function.Function;
 
 /**
  * The main agent with tool approval, wired as {@code MainChatClientProvider} wires it: the tool
- * loop and the turn advisors on the main agent's manager ({@link MainAgentToolCalling}). Only the model, the tools and the approval settings are
+ * loop and the turn advisors on the main agent's manager ({@link PolicyToolCallingManager}). Only the model, the tools and the approval settings are
  * the test's; without settings, every tool asks. Sessions get no titles: the registry has no model
  * to write them.
  *
@@ -76,23 +77,23 @@ public final class ApprovingAgents {
      * @param tools    objects with {@code @Tool} methods
      */
     public static DefaultAgent agent(ChatModel model, SessionService sessionService, ChatSessions chatSessions,
-                                     ToolApprovalSettings settings, Function<MainAgentToolCalling, ToolCallingAdvisor> toolLoop,
+                                     ToolApprovalSettings settings, Function<ToolCallingManager, ToolCallingAdvisor> toolLoop,
                                      Object... tools) {
         return agent(ChatClient.builder(model).defaultTools(tools), sessionService, chatSessions, settings, grants(), toolLoop);
     }
 
     private static DefaultAgent agent(ChatClient.Builder builder, SessionService sessionService, ChatSessions chatSessions,
                                       ToolApprovalSettings settings, ToolGrants grants,
-                                      Function<MainAgentToolCalling, ToolCallingAdvisor> toolLoop) {
+                                      Function<ToolCallingManager, ToolCallingAdvisor> toolLoop) {
         TurnService turns = new TurnService(sessionService);
         ToolApprovals approvals = new ToolApprovals(sessionService, turns, grants);
-        MainAgentToolCalling toolCalling = new MainAgentToolCalling(settings, grants, approvals);
+        ToolCallingManager toolCalling = new PolicyToolCallingManager(settings, grants, approvals);
         ChatClient chatClient = builder
                 .defaultAdvisors(toolLoop != null
                         ? toolLoop.apply(toolCalling)
-                        : ToolCallingAdvisor.builder().toolCallingManager(toolCalling.toolCallingManager()).build())
+                        : ToolCallingAdvisor.builder().toolCallingManager(toolCalling).build())
                 .defaultAdvisors(TurnAdvisors.builder(sessionService)
-                        .toolCallingManager(toolCalling.toolCallingManager())
+                        .toolCallingManager(toolCalling)
                         .sessionIdInToolContext(true)
                         .build())
                 .build();

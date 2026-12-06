@@ -7,7 +7,7 @@ import java.util.List;
 /**
  * Which tools of the main agent run without the owner's confirmation and which never run, under
  * {@code agent.approval} in {@code application.yaml}. Every other tool asks, unless the owner
- * granted it ({@code ToolGrants}); {@link MainAgentToolCalling} decides in which order.
+ * granted it ({@code ToolGrants}); {@link PolicyToolCallingManager} decides in which order.
  *
  * @param allow tool names that run without asking
  * @param deny  tool names that never run; a name in both lists is denied

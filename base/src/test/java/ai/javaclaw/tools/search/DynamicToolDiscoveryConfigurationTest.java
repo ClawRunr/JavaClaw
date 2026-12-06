@@ -12,10 +12,11 @@ import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.ToolApprovals;
 import ai.javaclaw.agent.ToolGrants;
 import ai.javaclaw.agent.ToolThenAnswerModel;
-import ai.javaclaw.tools.MainAgentToolCalling;
+import ai.javaclaw.tools.PolicyToolCallingManager;
 import ai.javaclaw.tools.ToolApprovalSettings;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.session.turn.TurnService;
+import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.InMemorySessionRepository;
 import org.springframework.ai.session.SessionService;
@@ -37,9 +38,9 @@ class DynamicToolDiscoveryConfigurationTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
             .withUserConfiguration(DynamicToolDiscoveryConfiguration.class)
-            .withBean(MainAgentToolCalling.class, () -> {
+            .withBean(ToolCallingManager.class, () -> {
                 ToolGrants grants = ApprovingAgents.grants();
-                return new MainAgentToolCalling(ToolApprovalSettings.askForEveryTool(), grants,
+                return new PolicyToolCallingManager(ToolApprovalSettings.askForEveryTool(), grants,
                         new ToolApprovals(sessions, new TurnService(sessions), grants));
             });
 
