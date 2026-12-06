@@ -34,9 +34,4 @@ public interface Agent {
      */
     void decide(ConversationKey conversation, String sessionId, String toolCallKey, ToolDecision decision, boolean canGrant,
                 Consumer<AgentEvent> events);
-
-    /** Allows or denies just this call. */
-    default void decide(ConversationKey conversation, String sessionId, String toolCallKey, boolean allow, Consumer<AgentEvent> events) {
-        decide(conversation, sessionId, toolCallKey, allow ? ToolDecision.ALLOW_ONCE : ToolDecision.DENY_ONCE, false, events);
-    }
 }

@@ -288,7 +288,7 @@ class ChatChannelTest {
         Tab otherSession = open("tab-3");
         agentStreams(events -> {
             events.accept(new AgentEvent.ToolCall("call-1", "weather", "{\"city\":\"Paris\"}"));
-            events.accept(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", "{\"city\":\"Paris\"}", null))));
+            events.accept(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", "{\"city\":\"Paris\"}", null)), false));
             events.accept(new AgentEvent.Done());
         });
 

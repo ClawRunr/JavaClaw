@@ -18,13 +18,7 @@ public sealed interface AgentEvent {
      * @param calls    the calls that wait, in order, each with its decision while others still wait
      * @param canGrant whether the owner may always allow or always deny the tool here
      */
-    record AwaitingApproval(List<PendingToolCall> calls, boolean canGrant) implements AgentEvent {
-
-        /** Calls the owner decides once at a time. */
-        public AwaitingApproval(List<PendingToolCall> calls) {
-            this(calls, false);
-        }
-    }
+    record AwaitingApproval(List<PendingToolCall> calls, boolean canGrant) implements AgentEvent {}
 
     /**
      * A tool call that waited for approval was decided: by the owner, by a grant the owner's

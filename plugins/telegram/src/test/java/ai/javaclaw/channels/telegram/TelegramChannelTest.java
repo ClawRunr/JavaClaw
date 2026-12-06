@@ -342,7 +342,7 @@ class TelegramChannelTest {
         PendingToolCall call = new PendingToolCall("call-1", "WebFetch", "{\"url\":\"https://example.com/page\"}", null);
         doAnswer(invocation -> {
             Consumer<AgentEvent> events = invocation.getArgument(1);
-            events.accept(new AgentEvent.AwaitingApproval(List.of(call)));
+            events.accept(new AgentEvent.AwaitingApproval(List.of(call), false));
             events.accept(new AgentEvent.Done());
             return null;
         }).when(agent).respondTo(eq(AgentRequest.chat(ConversationKey.telegram(42, null), SessionChannel.TELEGRAM, "fetch it")

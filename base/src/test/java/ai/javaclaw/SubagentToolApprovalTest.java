@@ -9,6 +9,7 @@ import ai.javaclaw.agent.PendingToolCall;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.ToolApprovalOutcome;
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.agent.ToolThenAnswerModel;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -65,11 +66,11 @@ class SubagentToolApprovalTest {
 
         // Dispatching to the subagent waits for the owner
         assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "Task",
-                "{\"description\":\"List agents\",\"prompt\":\"List the agent files\",\"subagent_type\":\"helper\"}", null))));
+                "{\"description\":\"List agents\",\"prompt\":\"List the agent files\",\"subagent_type\":\"helper\"}", null)), false));
         assertThat(subagentModel.prompts).isEmpty();
 
         events.clear();
-        agent.decide(ConversationKey.web(), sessionId, "call-1", true, events::add);
+        agent.decide(ConversationKey.web(), sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add);
 
         // The subagent asked for Glob and got its result in the same loop, without a pause
         assertThat(subagentModel.prompts).hasSize(2);

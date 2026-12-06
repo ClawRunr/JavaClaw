@@ -61,7 +61,7 @@ class ToolApprovalSettingsTest {
         String sessionId = askInTheWebChat(model, new ToolApprovalSettings(List.of("forecast"), List.of("alarm")));
 
         assertThat(tools.weatherRuns).hasValue(0);
-        assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", ARGUMENTS, null))));
+        assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", ARGUMENTS, null)), false));
         assertThat(turns.status(sessionId).isParked()).isTrue();
     }
 

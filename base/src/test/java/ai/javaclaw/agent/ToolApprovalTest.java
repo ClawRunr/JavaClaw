@@ -45,7 +45,7 @@ class ToolApprovalTest {
 
         assertThat(events).containsExactly(
                 new AgentEvent.ToolCall("call-1", "weather", ARGUMENTS),
-                new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", ARGUMENTS, null))),
+                new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", ARGUMENTS, null)), false),
                 new AgentEvent.Done());
         assertThat(tools.runs).hasValue(0);
         assertThat(turns.status(sessionId).isParked()).isTrue();
@@ -57,7 +57,7 @@ class ToolApprovalTest {
         ask("Weather in Paris?");
         events.clear();
 
-        agent.decide(WEB, sessionId, "call-1", true, events::add);
+        agent.decide(WEB, sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add);
 
         assertThat(tools.runs).hasValue(1);
         assertThat(events).containsExactly(
@@ -76,7 +76,7 @@ class ToolApprovalTest {
         ask("Weather in Paris?");
         events.clear();
 
-        agent.decide(WEB, sessionId, "call-1", false, events::add);
+        agent.decide(WEB, sessionId, "call-1", ToolDecision.DENY_ONCE, false, events::add);
 
         assertThat(tools.runs).hasValue(0);
         assertThat(model.resultSeen("call-1")).isEqualTo(ToolApprovals.DENY_MESSAGE)
@@ -90,11 +90,11 @@ class ToolApprovalTest {
     @Test
     void aSecondDecisionOnTheSameCallHasNoEffect() {
         ask("Weather in Paris?");
-        agent.decide(WEB, sessionId, "call-1", true, events::add);
+        agent.decide(WEB, sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add);
 
-        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-1", true, events::add))
+        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-1", false, events::add))
+        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-1", ToolDecision.DENY_ONCE, false, events::add))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(tools.runs).hasValue(1);
         assertThat(model.prompts).hasSize(2);
@@ -102,11 +102,11 @@ class ToolApprovalTest {
 
     @Test
     void aDecisionOnACallThatIsNotPendingHasNoEffect() {
-        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-1", true, events::add))
+        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add))
                 .as("nothing parked yet").isInstanceOf(IllegalArgumentException.class);
 
         ask("Weather in Paris?");
-        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-9", true, events::add))
+        assertThatThrownBy(() -> agent.decide(WEB, sessionId, "call-9", ToolDecision.ALLOW_ONCE, false, events::add))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(tools.runs).hasValue(0);
@@ -118,7 +118,7 @@ class ToolApprovalTest {
     void aDecisionForAnotherConversationsSessionHasNoEffect() {
         ask("Weather in Paris?");
 
-        assertThatThrownBy(() -> agent.decide(ConversationKey.telegram(42, null), sessionId, "call-1", true, events::add))
+        assertThatThrownBy(() -> agent.decide(ConversationKey.telegram(42, null), sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThat(tools.runs).hasValue(0);
@@ -136,7 +136,7 @@ class ToolApprovalTest {
         assertThat(model.resultSeen("call-1")).isEqualTo(TurnStatusAdvisor.ABANDONED_DENY_MESSAGE);
         assertThat(events).first().isEqualTo(new AgentEvent.Decided("call-1", "weather", ToolApprovalOutcome.MOVED_ON, false));
         // The new message asks for the tool again, and that call waits
-        assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-2", "weather", ARGUMENTS, null))));
+        assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-2", "weather", ARGUMENTS, null)), false));
         assertThat(output).contains("toolCall=call-1 tool=weather outcome=moved_on");
     }
 
@@ -158,7 +158,7 @@ class ToolApprovalTest {
         store.sessionTurns.run(sessionId, () -> { });
 
         assertThat(turns.status(sessionId).isParked()).isTrue();
-        agent.decide(WEB, sessionId, "call-1", true, events::add);
+        agent.decide(WEB, sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add);
         assertThat(tools.runs).hasValue(1);
     }
 

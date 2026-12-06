@@ -97,7 +97,7 @@ class DynamicToolDiscoveryConfigurationTest {
 
                     assertThat(tools.runs).hasValue(0);
                     assertThat(events).contains(new AgentEvent.AwaitingApproval(List.of(
-                            new PendingToolCall("call-1", "weather", "{\"city\":\"Paris\"}", null))));
+                            new PendingToolCall("call-1", "weather", "{\"city\":\"Paris\"}", null)), false));
                     assertThat(new TurnService(sessions).status(sessionId).isParked()).isTrue();
                 });
     }
