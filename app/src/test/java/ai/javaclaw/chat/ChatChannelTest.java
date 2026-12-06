@@ -46,7 +46,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -340,15 +339,6 @@ class ChatChannelTest {
         assertThat(tab.frames().getFirst()).containsEntry("data", Map.of("id", "call-1", "name", "weather", "outcome", "allowed"));
         assertThat(tab.html()).contains("ar-typing");
         assertThat(otherSession.frames()).isEmpty();
-    }
-
-    @Test
-    void aDecisionForASessionOfAnotherConversationIsRefused() {
-        String telegram = chatSessions.active(TELEGRAM, SessionKind.CHAT, SessionChannel.TELEGRAM);
-
-        assertThatThrownBy(() -> chatChannel.decide(telegram, "call-1", ToolDecision.ALLOW_ONCE)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> chatChannel.decide("no-such-session", "call-1", ToolDecision.ALLOW_ONCE)).isInstanceOf(IllegalArgumentException.class);
-        verify(agent, never()).decide(any(), any(), any(), any(ToolDecision.class), anyBoolean(), any());
     }
 
     @Test

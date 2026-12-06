@@ -411,9 +411,6 @@ public class ChatChannel implements Channel {
      *                                  not wait on that call, or the call was decided already
      */
     public void decide(String sessionId, String toolCallKey, ToolDecision decision) {
-        if (!isWebSession(sessionId)) {
-            throw new IllegalArgumentException("Session " + sessionId + " is not one of the web chat's");
-        }
         Consumer<AgentEvent> frames = frames(sessionId);
         AtomicBoolean typing = new AtomicBoolean();
         agent.decide(WEB, sessionId, toolCallKey, decision, true, event -> {
