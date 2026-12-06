@@ -6,49 +6,53 @@ import ai.javaclaw.agent.ToolGrants;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
-import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.model.tool.ToolCallConfirmationRequiredException;
 import org.springframework.ai.model.tool.ToolCallDecision;
 import org.springframework.ai.model.tool.ToolCallDecisions;
 import org.springframework.ai.model.tool.ToolCallingChatOptions;
 import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.model.tool.ToolExecutionResult;
 import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
-import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
-import org.springframework.ai.tool.metadata.ToolMetadata;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The main agent's tool-calling manager with tool approval applied, shared by its tool loop (the
- * plain one or tool search's) and the turn advisors that run the allowed calls of a resumed turn. A call of a tool is decided in
- * this order:
+ * plain one or tool search's) and the turn advisors that run the allowed calls of a resumed turn.
+ * Each call of a reply is decided once, in this order:
  * <ol>
- *   <li>the tool is in the deny list ({@link ToolApprovalSettings}): refused without asking;</li>
- *   <li>the owner always denies it (a deny grant, {@link ToolGrants}): refused without asking;</li>
- *   <li>the owner always allows it (an allow grant): runs;</li>
- *   <li>the tool is in the allow list: runs;</li>
+ *   <li>its tool is in the deny list ({@link ToolApprovalSettings}): refused without asking;</li>
+ *   <li>the owner always denies its tool (a deny grant, {@link ToolGrants}): refused without asking;</li>
+ *   <li>the owner always allows its tool (an allow grant): runs;</li>
+ *   <li>its tool is in the allow list: runs;</li>
  *   <li>otherwise it waits for the owner's confirmation, or, when nobody can be asked
  *   ({@link ToolApprovals#CAN_ASK_TOOL_CONTEXT_KEY}), is not run.</li>
  * </ol>
- * A refused call never runs: it gets {@link ToolApprovals#BLOCKED_BY_POLICY_MESSAGE} as its
- * result, or {@link ToolApprovals#NO_ONE_TO_ASK_MESSAGE} when nobody could be asked. A refused call and one decided by a grant are logged once they ran (a batch that waits
- * runs none).
+ * A refused call never runs: the model gets {@link ToolApprovals#BLOCKED_BY_POLICY_MESSAGE}, or
+ * {@link ToolApprovals#NO_ONE_TO_ASK_MESSAGE} when nobody could be asked, as its result. The calls
+ * run with those decisions ({@link ToolCallDecisions}), and are logged from the same
+ * verdicts once they ran (a batch that waits runs none).
  */
 @Component
 public final class PolicyToolCallingManager implements ToolCallingManager {
 
-    /** How a call of a tool is decided, and whether a grant decides it. */
-    record Verdict(Kind kind, boolean byGrant) {
+    /**
+     * How a call is decided.
+     *
+     * @param denyMessage what the model is told about a refused call
+     * @param outcome     what to log once it ran, or null when the policy has nothing to log
+     */
+    record Verdict(Kind kind, String denyMessage, ToolApprovalOutcome outcome) {
 
         enum Kind { DENY, ALLOW, ASK }
     }
 
-    private final ToolCallingManager delegate;
-    /** For a request that cannot ask: it never waits, since every call that would ask is refused. */
-    private final ToolCallingManager neverAsking;
+    private final ToolCallingManager delegate = ToolCallingManagers.unlimited();
     private final ToolApprovalSettings settings;
     private final ToolGrants grants;
     private final ToolApprovals approvals;
@@ -57,27 +61,21 @@ public final class PolicyToolCallingManager implements ToolCallingManager {
         this.settings = settings;
         this.grants = grants;
         this.approvals = approvals;
-        this.delegate = ToolCallingManager.builder()
-                .unlimitedCallsPerTool()
-                .unlimitedTotalToolCalls()
-                .toolCallConfirmationPolicy((toolCall, toolMetadata) -> verdict(toolCall.name()).kind() == Verdict.Kind.ASK)
-                .build();
-        this.neverAsking = ToolCallingManager.builder()
-                .unlimitedCallsPerTool()
-                .unlimitedTotalToolCalls()
-                .build();
     }
 
     /** In order: deny list, deny grant, allow grant, allow list, ask. */
-    Verdict verdict(String tool) {
+    Verdict verdict(AssistantMessage.ToolCall call) {
+        String tool = call.name();
         if (settings.denies(tool)) {
-            return new Verdict(Verdict.Kind.DENY, false);
+            return new Verdict(Verdict.Kind.DENY, ToolApprovals.BLOCKED_BY_POLICY_MESSAGE, ToolApprovalOutcome.DENIED_BY_POLICY);
         }
         ToolGrants.Grant grant = grants.active(tool).orElse(null);
         if (grant != null) {
-            return new Verdict(grant.effect() == ToolGrants.Effect.DENY ? Verdict.Kind.DENY : Verdict.Kind.ALLOW, true);
+            return grant.effect() == ToolGrants.Effect.DENY
+                    ? new Verdict(Verdict.Kind.DENY, ToolApprovals.BLOCKED_BY_POLICY_MESSAGE, ToolApprovalOutcome.DENIED_BY_GRANT)
+                    : new Verdict(Verdict.Kind.ALLOW, null, ToolApprovalOutcome.ALLOWED_BY_GRANT);
         }
-        return new Verdict(settings.allows(tool) ? Verdict.Kind.ALLOW : Verdict.Kind.ASK, false);
+        return new Verdict(settings.allows(tool) ? Verdict.Kind.ALLOW : Verdict.Kind.ASK, null, null);
     }
 
     @Override
@@ -85,83 +83,99 @@ public final class PolicyToolCallingManager implements ToolCallingManager {
         return delegate.resolveToolDefinitions(chatOptions);
     }
 
+    /**
+     * Decides each call of the reply once. When the caller can ask and a call asks, the whole batch
+     * waits for the owner; otherwise it runs, a call that would ask refused.
+     */
     @Override
     public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse) {
+        AssistantMessage reply = reply(chatResponse);
+        List<String> keys = ToolCallDecisions.toolCallKeys(reply);
+        List<Verdict> verdicts = verdicts(reply);
         boolean canAsk = canAsk(prompt);
-        ToolExecutionResult result = (canAsk ? delegate : neverAsking).executeToolCalls(blocking(prompt, canAsk), chatResponse);
-        logDecidedByPolicy(prompt, chatResponse, null, canAsk);
-        return result;
-    }
-
-    @Override
-    public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions) {
-        boolean canAsk = canAsk(prompt);
-        ToolExecutionResult result = delegate.executeToolCalls(blocking(prompt, canAsk), chatResponse, decisions);
-        logDecidedByPolicy(prompt, chatResponse, decisions, canAsk);
-        return result;
-    }
-
-    /** The prompt with every refused tool's callback replaced by one that refuses to run. */
-    private Prompt blocking(Prompt prompt, boolean canAsk) {
-        if (!(prompt.getOptions() instanceof ToolCallingChatOptions options) || options.getToolCallbacks() == null
-                || options.getToolCallbacks().stream().allMatch(callback -> refusal(callback, canAsk) == null)) {
-            return prompt;
+        List<String> asking = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i++) {
+            if (verdicts.get(i).kind() == Verdict.Kind.ASK) {
+                asking.add(keys.get(i));
+            }
         }
-        List<ToolCallback> callbacks = options.getToolCallbacks().stream()
-                .map(callback -> {
-                    String refusal = refusal(callback, canAsk);
-                    return refusal == null ? callback : new RefusedToolCallback(callback, refusal);
-                })
-                .toList();
-        ToolCallingChatOptions blocking = ((ToolCallingChatOptions.Builder<?>) options.mutate()).toolCallbacks(callbacks).build();
-        return prompt.mutate().chatOptions(blocking).build();
-    }
-
-    /** What the model is told instead of the tool's result, or {@code null} when the tool may run. */
-    private String refusal(ToolCallback callback, boolean canAsk) {
-        return switch (verdict(callback.getToolDefinition().name()).kind()) {
-            case DENY -> ToolApprovals.BLOCKED_BY_POLICY_MESSAGE;
-            case ASK -> canAsk ? null : ToolApprovals.NO_ONE_TO_ASK_MESSAGE;
-            case ALLOW -> null;
-        };
+        if (canAsk && !asking.isEmpty()) {
+            throw new ToolCallConfirmationRequiredException(asking);
+        }
+        List<ToolCallDecision> decisions = new ArrayList<>();
+        List<ToolApprovalOutcome> outcomes = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i++) {
+            Verdict verdict = verdicts.get(i);
+            if (verdict.kind() == Verdict.Kind.ASK) {
+                decisions.add(ToolCallDecision.deny(keys.get(i), ToolApprovals.NO_ONE_TO_ASK_MESSAGE));
+                outcomes.add(ToolApprovalOutcome.NO_ONE_TO_ASK);
+            } else {
+                decisions.add(decision(keys.get(i), verdict));
+                outcomes.add(verdict.outcome());
+            }
+        }
+        ToolExecutionResult result = delegate.executeToolCalls(prompt, chatResponse, new ToolCallDecisions(decisions));
+        log(prompt, reply, outcomes);
+        return result;
     }
 
     /**
-     * Logs each call that ran as the policy decided it: refused, not run because nobody can be
-     * asked, or decided by a grant. A call of a resumed turn that the owner decided, or that its
-     * decisions deny, is not the policy's.
+     * Decides each call of a resumed reply once: the owner's denial stands, then a refusal of the
+     * policy, then the owner's decision on a call that asked, and otherwise the call runs. A call
+     * the owner decided is logged already.
      */
-    private void logDecidedByPolicy(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions, boolean canAsk) {
+    @Override
+    public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions ownerDecisions) {
+        AssistantMessage reply = reply(chatResponse);
+        List<String> keys = ToolCallDecisions.toolCallKeys(reply);
+        List<Verdict> verdicts = verdicts(reply);
         String sessionId = sessionId(prompt);
-        chatResponse.getResults().stream()
+        List<ToolCallDecision> decisions = new ArrayList<>();
+        List<ToolApprovalOutcome> outcomes = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i++) {
+            String key = keys.get(i);
+            Verdict verdict = verdicts.get(i);
+            ToolCallDecision owner = ownerDecisions.decisionOn(key);
+            boolean ownerDenied = owner != null && !owner.allowed();
+            if (ownerDenied) {
+                decisions.add(owner);
+            } else if (verdict.kind() == Verdict.Kind.ASK) {
+                decisions.add(Objects.requireNonNull(owner, () -> "No decision on tool call " + key));
+            } else {
+                decisions.add(decision(key, verdict));
+            }
+            outcomes.add(ownerDenied || approvals.decidedByOwner(sessionId, key) ? null : verdict.outcome());
+        }
+        ToolExecutionResult result = delegate.executeToolCalls(prompt, chatResponse, new ToolCallDecisions(decisions));
+        log(prompt, reply, outcomes);
+        return result;
+    }
+
+    private static ToolCallDecision decision(String key, Verdict verdict) {
+        return verdict.kind() == Verdict.Kind.DENY ? ToolCallDecision.deny(key, verdict.denyMessage()) : ToolCallDecision.allow(key);
+    }
+
+    private List<Verdict> verdicts(AssistantMessage reply) {
+        return reply.getToolCalls().stream().map(this::verdict).toList();
+    }
+
+    /** Logs each call of the reply that has an outcome, once the batch ran. */
+    private void log(Prompt prompt, AssistantMessage reply, List<ToolApprovalOutcome> outcomes) {
+        String sessionId = sessionId(prompt);
+        List<String> keys = ToolCallDecisions.toolCallKeys(reply);
+        for (int i = 0; i < keys.size(); i++) {
+            if (outcomes.get(i) != null) {
+                approvals.decidedByPolicy(sessionId, keys.get(i), reply.getToolCalls().get(i).name(), outcomes.get(i));
+            }
+        }
+    }
+
+    private static AssistantMessage reply(ChatResponse chatResponse) {
+        return chatResponse.getResults().stream()
                 .map(Generation::getOutput)
                 .filter(AssistantMessage::hasToolCalls)
                 .findFirst()
-                .ifPresent(reply -> {
-                    List<String> keys = ToolCallDecisions.toolCallKeys(reply);
-                    for (int i = 0; i < keys.size(); i++) {
-                        String key = keys.get(i);
-                        if (decisions != null) {
-                            ToolCallDecision decision = decisions.decisionOn(key);
-                            if (decision == null || !decision.allowed() || approvals.decidedByOwner(sessionId, key)) {
-                                continue;
-                            }
-                        }
-                        logDecidedByPolicy(sessionId, key, reply.getToolCalls().get(i).name(), canAsk);
-                    }
-                });
-    }
-
-    private void logDecidedByPolicy(String sessionId, String key, String tool, boolean canAsk) {
-        Verdict verdict = verdict(tool);
-        if (verdict.byGrant()) {
-            approvals.decidedByPolicy(sessionId, key, tool, verdict.kind() == Verdict.Kind.DENY
-                    ? ToolApprovalOutcome.DENIED_BY_GRANT : ToolApprovalOutcome.ALLOWED_BY_GRANT);
-        } else if (verdict.kind() == Verdict.Kind.DENY) {
-            approvals.decidedByPolicy(sessionId, key, tool, ToolApprovalOutcome.DENIED_BY_POLICY);
-        } else if (verdict.kind() == Verdict.Kind.ASK && !canAsk) {
-            approvals.decidedByPolicy(sessionId, key, tool, ToolApprovalOutcome.NO_ONE_TO_ASK);
-        }
+                .orElseThrow(() -> new IllegalStateException("No tool call requested by the chat model"));
     }
 
     /** Whether the caller can ask the owner, as {@code DefaultAgent} puts it into the tool context. */
@@ -179,29 +193,5 @@ public final class PolicyToolCallingManager implements ToolCallingManager {
             }
         }
         return "unknown";
-    }
-
-    /** A refused tool: the model sees it as before, but a call never runs it and gets the message. */
-    private record RefusedToolCallback(ToolCallback refused, String message) implements ToolCallback {
-
-        @Override
-        public ToolDefinition getToolDefinition() {
-            return refused.getToolDefinition();
-        }
-
-        @Override
-        public ToolMetadata getToolMetadata() {
-            return refused.getToolMetadata();
-        }
-
-        @Override
-        public String call(String toolInput) {
-            return message;
-        }
-
-        @Override
-        public String call(String toolInput, ToolContext toolContext) {
-            return message;
-        }
     }
 }
