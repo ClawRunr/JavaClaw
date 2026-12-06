@@ -148,9 +148,9 @@ public class ToolApprovals {
 
     private static ToolApprovalOutcome outcome(ToolDecision decision) {
         return switch (decision) {
-            case ALLOW_ONCE -> ToolApprovalOutcome.ALLOWED;
+            case ALLOW -> ToolApprovalOutcome.ALLOWED;
             case ALLOW_ALWAYS -> ToolApprovalOutcome.ALLOWED_ALWAYS;
-            case DENY_ONCE -> ToolApprovalOutcome.DENIED;
+            case DENY -> ToolApprovalOutcome.DENIED;
             case DENY_ALWAYS -> ToolApprovalOutcome.DENIED_ALWAYS;
         };
     }

@@ -147,8 +147,8 @@ class ChatWebSocketHandlerTest {
 
         answers.forEach(Runnable::run);
 
-        verify(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW_ONCE);
-        verify(chatChannel).decide("s1", "call-2", ToolDecision.DENY_ONCE);
+        verify(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW);
+        verify(chatChannel).decide("s1", "call-2", ToolDecision.DENY);
     }
 
     @Test
@@ -168,7 +168,7 @@ class ChatWebSocketHandlerTest {
     void aToolDecisionOnACallThatIsNotPendingIsRefusedWithoutAnErrorFrame() throws Exception {
         when(chatChannel.isWebSession("s1")).thenReturn(true);
         doThrow(new IllegalArgumentException("Session s1 is not waiting for a decision on tool call call-1"))
-                .when(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW_ONCE);
+                .when(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW);
 
         handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-1", "decision", "allow"));
         answers.forEach(Runnable::run);

@@ -128,7 +128,7 @@ class SessionStoreConfigurationTest {
 
             List<AgentEvent> afterRestart = new ArrayList<>();
             ApprovingAgents.agent(new WeatherModel(), context.getBean(SessionService.class), chatSessions(context), tools)
-                    .decide(ConversationKey.web(), sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, afterRestart::add);
+                    .decide(ConversationKey.web(), sessionId, "call-1", ToolDecision.ALLOW, false, afterRestart::add);
 
             assertThat(tools.runs).hasValue(1);
             assertThat(afterRestart).contains(new AgentEvent.Token("It is sunny.")).last().isEqualTo(new AgentEvent.Done());

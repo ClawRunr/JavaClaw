@@ -157,7 +157,7 @@ public class ChannelApprovals {
         }
         Collected collected = new Collected();
         try {
-            agent.decide(conversation, sessionId, call.key(), approve ? ToolDecision.ALLOW_ONCE : ToolDecision.DENY_ONCE,
+            agent.decide(conversation, sessionId, call.key(), approve ? ToolDecision.ALLOW : ToolDecision.DENY,
                     false, collected::accept);
         } catch (IllegalArgumentException e) {
             // Decided meanwhile, from the web chat for instance

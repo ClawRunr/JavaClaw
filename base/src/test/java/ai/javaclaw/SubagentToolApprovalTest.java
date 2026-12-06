@@ -70,7 +70,7 @@ class SubagentToolApprovalTest {
         assertThat(subagentModel.prompts).isEmpty();
 
         events.clear();
-        agent.decide(ConversationKey.web(), sessionId, "call-1", ToolDecision.ALLOW_ONCE, false, events::add);
+        agent.decide(ConversationKey.web(), sessionId, "call-1", ToolDecision.ALLOW, false, events::add);
 
         // The subagent asked for Glob and got its result in the same loop, without a pause
         assertThat(subagentModel.prompts).hasSize(2);

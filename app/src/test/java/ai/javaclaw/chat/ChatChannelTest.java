@@ -331,9 +331,9 @@ class ChatChannelTest {
             events.accept(new AgentEvent.Token("It is sunny."));
             events.accept(new AgentEvent.Done());
             return null;
-        }).when(agent).decide(eq(WEB), eq(parked), eq("call-1"), eq(ToolDecision.ALLOW_ONCE), eq(true), any());
+        }).when(agent).decide(eq(WEB), eq(parked), eq("call-1"), eq(ToolDecision.ALLOW), eq(true), any());
 
-        chatChannel.decide(parked, "call-1", ToolDecision.ALLOW_ONCE);
+        chatChannel.decide(parked, "call-1", ToolDecision.ALLOW);
 
         assertThat(tab.frames()).extracting(frame -> frame.get("type")).containsExactly("decided", "toolResult", "chunk", "done");
         assertThat(tab.frames().getFirst()).containsEntry("data", Map.of("id", "call-1", "name", "weather", "outcome", "allowed"));

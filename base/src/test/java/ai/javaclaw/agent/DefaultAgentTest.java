@@ -149,7 +149,7 @@ class DefaultAgentTest {
         when(chatSessions.isSessionOf(WEB_CHAT, "telegram-session")).thenReturn(false);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                        agent.decide(WEB_CHAT, "telegram-session", "call-1", ToolDecision.ALLOW_ONCE, true, events::add))
+                        agent.decide(WEB_CHAT, "telegram-session", "call-1", ToolDecision.ALLOW, true, events::add))
                 .isInstanceOf(IllegalArgumentException.class);
         verify(toolApprovals, org.mockito.Mockito.never()).decide(any(), any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
     }

@@ -369,7 +369,7 @@ class TelegramChannelTest {
             events.accept(new AgentEvent.Token("The page says hello."));
             events.accept(new AgentEvent.Done());
             return null;
-        }).when(agent).decide(eq(chat), eq("session-1"), eq("call-1"), eq(ToolDecision.ALLOW_ONCE), eq(false), any());
+        }).when(agent).decide(eq(chat), eq("session-1"), eq("call-1"), eq(ToolDecision.ALLOW), eq(false), any());
 
         channel.consume(updateFrom("allowed_user", "/approve_" + ChannelApprovals.shortId("call-1"), 42L, null, chat(true)));
 
