@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * The main agent's tool-calling manager with tool approval applied, shared by its tool loop (the
@@ -92,82 +91,83 @@ public final class PolicyToolCallingManager implements ToolCallingManager {
         AssistantMessage reply = reply(chatResponse);
         List<String> keys = ToolCallDecisions.toolCallKeys(reply);
         List<Verdict> verdicts = verdicts(reply);
-        boolean canAsk = canAsk(prompt);
         List<String> asking = new ArrayList<>();
         for (int i = 0; i < keys.size(); i++) {
             if (verdicts.get(i).kind() == Verdict.Kind.ASK) {
                 asking.add(keys.get(i));
             }
         }
-        if (canAsk && !asking.isEmpty()) {
+        if (canAsk(prompt) && !asking.isEmpty()) {
             throw new ToolCallConfirmationRequiredException(asking);
         }
-        List<ToolCallDecision> decisions = new ArrayList<>();
-        List<ToolApprovalOutcome> outcomes = new ArrayList<>();
-        for (int i = 0; i < keys.size(); i++) {
-            Verdict verdict = verdicts.get(i);
-            if (verdict.kind() == Verdict.Kind.ASK) {
-                decisions.add(ToolCallDecision.deny(keys.get(i), ToolApprovals.NO_ONE_TO_ASK_MESSAGE));
-                outcomes.add(ToolApprovalOutcome.NO_ONE_TO_ASK);
-            } else {
-                decisions.add(decision(keys.get(i), verdict));
-                outcomes.add(verdict.outcome());
-            }
-        }
-        ToolExecutionResult result = delegate.executeToolCalls(prompt, chatResponse, new ToolCallDecisions(decisions));
-        log(prompt, reply, outcomes);
-        return result;
+        return run(prompt, chatResponse, verdicts, null);
+    }
+
+    /** Decides each call of a resumed reply once, with the owner's decisions on the calls that asked. */
+    @Override
+    public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions ownerDecisions) {
+        return run(prompt, chatResponse, verdicts(reply(chatResponse)), ownerDecisions);
     }
 
     /**
-     * Decides each call of a resumed reply once: the owner's denial stands, then a refusal of the
-     * policy, then the owner's decision on a call that asked, and otherwise the call runs. A call
-     * the owner decided is logged already.
+     * Runs the reply's calls, each decided once: the owner's denial stands, then a refusal of the
+     * policy, then the policy's allowance, and a call that asks gets the owner's decision or, in a
+     * new batch, is refused because nobody can be asked. Logs the policy's outcomes once they ran;
+     * a call the owner decided is logged already.
+     *
+     * @param verdicts       the calls' verdicts, in order
+     * @param ownerDecisions the owner's decisions when the reply resumes, null for a new batch
      */
-    @Override
-    public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions ownerDecisions) {
+    private ToolExecutionResult run(Prompt prompt, ChatResponse chatResponse, List<Verdict> verdicts,
+                                    ToolCallDecisions ownerDecisions) {
         AssistantMessage reply = reply(chatResponse);
         List<String> keys = ToolCallDecisions.toolCallKeys(reply);
-        List<Verdict> verdicts = verdicts(reply);
         String sessionId = sessionId(prompt);
         List<ToolCallDecision> decisions = new ArrayList<>();
         List<ToolApprovalOutcome> outcomes = new ArrayList<>();
         for (int i = 0; i < keys.size(); i++) {
             String key = keys.get(i);
             Verdict verdict = verdicts.get(i);
-            ToolCallDecision owner = ownerDecisions.decisionOn(key);
-            boolean ownerDenied = owner != null && !owner.allowed();
-            if (ownerDenied) {
+            ToolCallDecision owner = ownerDecisions == null ? null : ownerDecisions.decisionOn(key);
+            if (owner != null && !owner.allowed()) {
                 decisions.add(owner);
-            } else if (verdict.kind() == Verdict.Kind.ASK) {
-                decisions.add(Objects.requireNonNull(owner, () -> "No decision on tool call " + key));
-            } else {
-                decisions.add(decision(key, verdict));
+                outcomes.add(null);
+                continue;
             }
-            outcomes.add(ownerDenied || approvals.decidedByOwner(sessionId, key) ? null : verdict.outcome());
+            switch (verdict.kind()) {
+                case DENY -> {
+                    decisions.add(ToolCallDecision.deny(key, verdict.denyMessage()));
+                    outcomes.add(verdict.outcome());
+                }
+                case ALLOW -> {
+                    decisions.add(ToolCallDecision.allow(key));
+                    outcomes.add(approvals.decidedByOwner(sessionId, key) ? null : verdict.outcome());
+                }
+                case ASK -> {
+                    if (ownerDecisions != null) {
+                        if (owner == null) {
+                            throw new IllegalStateException("No decision on tool call " + key + " of session " + sessionId);
+                        }
+                        decisions.add(owner);
+                        outcomes.add(null);
+                    } else {
+                        decisions.add(ToolCallDecision.deny(key, ToolApprovals.NO_ONE_TO_ASK_MESSAGE));
+                        outcomes.add(ToolApprovalOutcome.NO_ONE_TO_ASK);
+                    }
+                }
+            }
         }
         ToolExecutionResult result = delegate.executeToolCalls(prompt, chatResponse, new ToolCallDecisions(decisions));
-        log(prompt, reply, outcomes);
-        return result;
-    }
-
-    private static ToolCallDecision decision(String key, Verdict verdict) {
-        return verdict.kind() == Verdict.Kind.DENY ? ToolCallDecision.deny(key, verdict.denyMessage()) : ToolCallDecision.allow(key);
-    }
-
-    private List<Verdict> verdicts(AssistantMessage reply) {
-        return reply.getToolCalls().stream().map(this::verdict).toList();
-    }
-
-    /** Logs each call of the reply that has an outcome, once the batch ran. */
-    private void log(Prompt prompt, AssistantMessage reply, List<ToolApprovalOutcome> outcomes) {
-        String sessionId = sessionId(prompt);
-        List<String> keys = ToolCallDecisions.toolCallKeys(reply);
         for (int i = 0; i < keys.size(); i++) {
             if (outcomes.get(i) != null) {
                 approvals.decidedByPolicy(sessionId, keys.get(i), reply.getToolCalls().get(i).name(), outcomes.get(i));
             }
         }
+        return result;
+    }
+
+    private List<Verdict> verdicts(AssistantMessage reply) {
+        return reply.getToolCalls().stream().map(this::verdict).toList();
     }
 
     private static AssistantMessage reply(ChatResponse chatResponse) {
