@@ -8,7 +8,6 @@ import org.springaicommunity.session.turn.ToolConfirmationQuestion;
 import org.springaicommunity.session.turn.TurnEventTypes;
 import org.springaicommunity.session.turn.TurnService;
 import org.springaicommunity.session.turn.advisor.TurnStatusAdvisor;
-import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.model.tool.ToolCallDecision;
 import org.springframework.ai.model.tool.ToolCallDecisions;
 import org.springframework.ai.session.EventFilter;
@@ -18,7 +17,6 @@ import org.springframework.ai.session.SessionService;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +43,12 @@ public class ToolApprovals {
 
     /** What the model is told about a call of a tool in {@code agent.approval.deny}. */
     public static final String BLOCKED_BY_POLICY_MESSAGE = "This tool is blocked by JavaClaw's settings.";
+
+    /**
+     * Whether the caller can ask the owner to approve a tool call, in the tool context; without it,
+     * nobody can, and a call that would ask is not run.
+     */
+    public static final String CAN_ASK_TOOL_CONTEXT_KEY = "javaclaw_can_ask";
 
     /** What the model is told about a call nobody could be asked about. */
     public static final String NO_ONE_TO_ASK_MESSAGE = "No one could be asked to approve this action here, so it was not run.";
@@ -176,29 +180,6 @@ public class ToolApprovals {
     }
 
     /**
-     * Denies every waiting call of a paused reply because nobody can be asked where the request
-     * came from, and logs each.
-     *
-     * @param reply    the paused reply, with its tool calls
-     * @param awaiting the keys of the calls that wait for a decision
-     * @return a decision for every call of the reply; a call that does not wait is allowed
-     */
-    ToolCallDecisions noOneToAsk(String sessionId, AssistantMessage reply, Collection<String> awaiting) {
-        List<String> keys = ToolCallDecisions.toolCallKeys(reply);
-        List<ToolCallDecision> decisions = new ArrayList<>(keys.size());
-        for (int i = 0; i < keys.size(); i++) {
-            String key = keys.get(i);
-            if (awaiting.contains(key)) {
-                log(sessionId, key, reply.getToolCalls().get(i).name(), ToolApprovalOutcome.NO_ONE_TO_ASK);
-                decisions.add(ToolCallDecision.deny(key, NO_ONE_TO_ASK_MESSAGE));
-            } else {
-                decisions.add(ToolCallDecision.allow(key));
-            }
-        }
-        return new ToolCallDecisions(decisions);
-    }
-
-    /**
      * The question a parked session waits on, to check after a new message went to it whether the
      * message moved on from it ({@link #movedOn}).
      *
@@ -244,8 +225,8 @@ public class ToolApprovals {
     }
 
     /**
-     * Logs a call the policy decided without asking: refused for the deny list, or decided by a
-     * grant.
+     * Logs a call the policy decided without asking: refused for the deny list or because nobody
+     * can be asked, or decided by a grant.
      */
     public void decidedByPolicy(String sessionId, String toolCallKey, String toolName, ToolApprovalOutcome outcome) {
         log(sessionId, toolCallKey, toolName, outcome);

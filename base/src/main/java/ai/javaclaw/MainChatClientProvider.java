@@ -1,7 +1,5 @@
 package ai.javaclaw;
 
-import ai.javaclaw.agent.NoOneToAskAdvisor;
-import ai.javaclaw.agent.ToolApprovals;
 import ai.javaclaw.configuration.ConfigurationManager;
 import ai.javaclaw.llm.ChatClientRegistry;
 import ai.javaclaw.llm.LlmProviderProperties;
@@ -61,7 +59,6 @@ public class MainChatClientProvider {
 
     private final ChatClientRegistry registry;
     private final SessionService sessionService;
-    private final ToolApprovals toolApprovals;
     private final MainAgentToolCalling mainAgentToolCalling;
     private final ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider;
     private final SyncMcpToolCallbackProvider mcpToolProvider;
@@ -76,7 +73,6 @@ public class MainChatClientProvider {
 
     public MainChatClientProvider(ChatClientRegistry registry,
                                   SessionService sessionService,
-                                  ToolApprovals toolApprovals,
                                   MainAgentToolCalling mainAgentToolCalling,
                                   ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider,
                                   SyncMcpToolCallbackProvider mcpToolProvider,
@@ -88,7 +84,6 @@ public class MainChatClientProvider {
                                   @Value("${agent.skills.paths}") List<Resource> skillPaths) {
         this.registry = registry;
         this.sessionService = sessionService;
-        this.toolApprovals = toolApprovals;
         this.mainAgentToolCalling = mainAgentToolCalling;
         this.toolSearchAdvisorProvider = toolSearchAdvisorProvider;
         this.mcpToolProvider = mcpToolProvider;
@@ -133,9 +128,7 @@ public class MainChatClientProvider {
                     .defaultAdvisors(TurnAdvisors.builder(sessionService)
                             .toolCallingManager(toolCallingManager)
                             .sessionIdInToolContext(true)
-                            .build())
-                    // Outside them: where nobody can be asked, a parked turn is denied and goes on
-                    .defaultAdvisors(new NoOneToAskAdvisor(toolApprovals));
+                            .build());
             return builder.build();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to build the main chat client", e);

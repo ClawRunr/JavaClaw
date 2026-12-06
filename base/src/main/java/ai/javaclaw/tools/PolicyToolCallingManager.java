@@ -28,10 +28,11 @@ import java.util.List;
  *   <li>the owner always denies it (a deny grant, {@link ToolGrants}): refused without asking;</li>
  *   <li>the owner always allows it (an allow grant): runs;</li>
  *   <li>the tool is in the allow list: runs;</li>
- *   <li>otherwise it waits for the owner's confirmation.</li>
+ *   <li>otherwise it waits for the owner's confirmation, or, when nobody can be asked
+ *   ({@link ToolApprovals#CAN_ASK_TOOL_CONTEXT_KEY}), is not run.</li>
  * </ol>
  * A refused call never runs: it gets {@link ToolApprovals#BLOCKED_BY_POLICY_MESSAGE} as its
- * result. A refused call and one decided by a grant are logged once they ran (a batch that waits
+ * result, or {@link ToolApprovals#NO_ONE_TO_ASK_MESSAGE} when nobody could be asked. A refused call and one decided by a grant are logged once they ran (a batch that waits
  * runs none), and a grant that decided a call counts the use.
  */
 final class PolicyToolCallingManager implements ToolCallingManager {
@@ -43,6 +44,8 @@ final class PolicyToolCallingManager implements ToolCallingManager {
     }
 
     private final ToolCallingManager delegate;
+    /** For a request that cannot ask: it never waits, since every call that would ask is refused. */
+    private final ToolCallingManager neverAsking;
     private final ToolApprovalSettings settings;
     private final ToolGrants grants;
     private final ToolApprovals approvals;
@@ -55,6 +58,10 @@ final class PolicyToolCallingManager implements ToolCallingManager {
                 .unlimitedCallsPerTool()
                 .unlimitedTotalToolCalls()
                 .toolCallConfirmationPolicy((toolCall, toolMetadata) -> verdict(toolCall.name()).kind() == Verdict.Kind.ASK)
+                .build();
+        this.neverAsking = ToolCallingManager.builder()
+                .unlimitedCallsPerTool()
+                .unlimitedTotalToolCalls()
                 .build();
     }
 
@@ -77,41 +84,51 @@ final class PolicyToolCallingManager implements ToolCallingManager {
 
     @Override
     public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse) {
-        ToolExecutionResult result = delegate.executeToolCalls(blocking(prompt), chatResponse);
-        logDecidedByPolicy(prompt, chatResponse, null);
+        boolean canAsk = canAsk(prompt);
+        ToolExecutionResult result = (canAsk ? delegate : neverAsking).executeToolCalls(blocking(prompt, canAsk), chatResponse);
+        logDecidedByPolicy(prompt, chatResponse, null, canAsk);
         return result;
     }
 
     @Override
     public ToolExecutionResult executeToolCalls(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions) {
-        ToolExecutionResult result = delegate.executeToolCalls(blocking(prompt), chatResponse, decisions);
-        logDecidedByPolicy(prompt, chatResponse, decisions);
+        boolean canAsk = canAsk(prompt);
+        ToolExecutionResult result = delegate.executeToolCalls(blocking(prompt, canAsk), chatResponse, decisions);
+        logDecidedByPolicy(prompt, chatResponse, decisions, canAsk);
         return result;
     }
 
     /** The prompt with every refused tool's callback replaced by one that refuses to run. */
-    private Prompt blocking(Prompt prompt) {
+    private Prompt blocking(Prompt prompt, boolean canAsk) {
         if (!(prompt.getOptions() instanceof ToolCallingChatOptions options) || options.getToolCallbacks() == null
-                || options.getToolCallbacks().stream().noneMatch(this::refused)) {
+                || options.getToolCallbacks().stream().allMatch(callback -> refusal(callback, canAsk) == null)) {
             return prompt;
         }
         List<ToolCallback> callbacks = options.getToolCallbacks().stream()
-                .map(callback -> refused(callback) ? new BlockedToolCallback(callback) : callback)
+                .map(callback -> {
+                    String refusal = refusal(callback, canAsk);
+                    return refusal == null ? callback : new RefusedToolCallback(callback, refusal);
+                })
                 .toList();
         ToolCallingChatOptions blocking = ((ToolCallingChatOptions.Builder<?>) options.mutate()).toolCallbacks(callbacks).build();
         return prompt.mutate().chatOptions(blocking).build();
     }
 
-    private boolean refused(ToolCallback callback) {
-        return verdict(callback.getToolDefinition().name()).kind() == Verdict.Kind.DENY;
+    /** What the model is told instead of the tool's result, or {@code null} when the tool may run. */
+    private String refusal(ToolCallback callback, boolean canAsk) {
+        return switch (verdict(callback.getToolDefinition().name()).kind()) {
+            case DENY -> ToolApprovals.BLOCKED_BY_POLICY_MESSAGE;
+            case ASK -> canAsk ? null : ToolApprovals.NO_ONE_TO_ASK_MESSAGE;
+            case ALLOW -> null;
+        };
     }
 
     /**
-     * Logs each call that ran as the policy decided it: refused, or decided by a grant, which counts
-     * the use. A call of a resumed turn that the owner decided, or that its decisions deny, is not
+     * Logs each call that ran as the policy decided it: refused, not run because nobody can be
+     * asked, or decided by a grant, which counts the use. A call of a resumed turn that the owner decided, or that its decisions deny, is not
      * the policy's.
      */
-    private void logDecidedByPolicy(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions) {
+    private void logDecidedByPolicy(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions, boolean canAsk) {
         String sessionId = sessionId(prompt);
         chatResponse.getResults().stream()
                 .map(Generation::getOutput)
@@ -127,12 +144,12 @@ final class PolicyToolCallingManager implements ToolCallingManager {
                                 continue;
                             }
                         }
-                        logDecidedByPolicy(sessionId, key, reply.getToolCalls().get(i).name());
+                        logDecidedByPolicy(sessionId, key, reply.getToolCalls().get(i).name(), canAsk);
                     }
                 });
     }
 
-    private void logDecidedByPolicy(String sessionId, String key, String tool) {
+    private void logDecidedByPolicy(String sessionId, String key, String tool, boolean canAsk) {
         Verdict verdict = verdict(tool);
         if (verdict.grant() != null) {
             grants.used(verdict.grant().id());
@@ -140,7 +157,15 @@ final class PolicyToolCallingManager implements ToolCallingManager {
                     ? ToolApprovalOutcome.DENIED_BY_GRANT : ToolApprovalOutcome.ALLOWED_BY_GRANT);
         } else if (verdict.kind() == Verdict.Kind.DENY) {
             approvals.decidedByPolicy(sessionId, key, tool, ToolApprovalOutcome.DENIED_BY_POLICY);
+        } else if (verdict.kind() == Verdict.Kind.ASK && !canAsk) {
+            approvals.decidedByPolicy(sessionId, key, tool, ToolApprovalOutcome.NO_ONE_TO_ASK);
         }
+    }
+
+    /** Whether the caller can ask the owner, as {@code DefaultAgent} puts it into the tool context. */
+    private static boolean canAsk(Prompt prompt) {
+        return prompt.getOptions() instanceof ToolCallingChatOptions options && options.getToolContext() != null
+                && Boolean.TRUE.equals(options.getToolContext().get(ToolApprovals.CAN_ASK_TOOL_CONTEXT_KEY));
     }
 
     /** The session, which the turn advisors put into the tool context. */
@@ -154,27 +179,27 @@ final class PolicyToolCallingManager implements ToolCallingManager {
         return "unknown";
     }
 
-    /** A refused tool: the model sees it as before, but a call never runs it. */
-    private record BlockedToolCallback(ToolCallback blocked) implements ToolCallback {
+    /** A refused tool: the model sees it as before, but a call never runs it and gets the message. */
+    private record RefusedToolCallback(ToolCallback refused, String message) implements ToolCallback {
 
         @Override
         public ToolDefinition getToolDefinition() {
-            return blocked.getToolDefinition();
+            return refused.getToolDefinition();
         }
 
         @Override
         public ToolMetadata getToolMetadata() {
-            return blocked.getToolMetadata();
+            return refused.getToolMetadata();
         }
 
         @Override
         public String call(String toolInput) {
-            return ToolApprovals.BLOCKED_BY_POLICY_MESSAGE;
+            return message;
         }
 
         @Override
         public String call(String toolInput, ToolContext toolContext) {
-            return ToolApprovals.BLOCKED_BY_POLICY_MESSAGE;
+            return message;
         }
     }
 }

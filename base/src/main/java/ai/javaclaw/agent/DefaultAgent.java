@@ -9,6 +9,7 @@ import org.springframework.ai.session.advisor.SessionMemoryAdvisor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -91,8 +92,8 @@ public class DefaultAgent implements Agent {
         try {
             turns.run(sessionId, () -> stream(() -> chatClient.prompt()
                     .advisors(TurnStatusAdvisor.decisions(sessionId, decision.decisions()))
-                    .advisors(a -> a.param(NoOneToAskAdvisor.CAN_ASK_CONTEXT_KEY, true)
-                            .advisors(new ToolCallObservingAdvisor(sessionId, events, allowed))), events));
+                    .toolContext(Map.of(ToolApprovals.CAN_ASK_TOOL_CONTEXT_KEY, true))
+                    .advisors(new ToolCallObservingAdvisor(sessionId, events, allowed)), events));
             reportAwaitingApproval(sessionId, canGrant, events);
             events.accept(new AgentEvent.Done());
         } catch (RuntimeException e) {
@@ -183,8 +184,8 @@ public class DefaultAgent implements Agent {
                                                  Consumer<AgentEvent> events) {
         return chatClient
                 .prompt(request.input())
+                .toolContext(Map.of(ToolApprovals.CAN_ASK_TOOL_CONTEXT_KEY, canAsk))
                 .advisors(a -> a.param(SessionMemoryAdvisor.SESSION_ID_CONTEXT_KEY, sessionId)
-                        .param(NoOneToAskAdvisor.CAN_ASK_CONTEXT_KEY, canAsk)
                         .advisors(new ToolCallObservingAdvisor(sessionId, events)));
     }
 

@@ -18,6 +18,7 @@ import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.RETURNS_SELF;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
@@ -52,6 +53,7 @@ class DefaultAgentTest {
         lenient().when(chatSessions.active(WEB_CHAT, SessionKind.CHAT, SessionChannel.WEB)).thenReturn("session-1");
         lenient().when(chatClient.prompt("hello")).thenReturn(requestSpec);
         lenient().when(requestSpec.advisors(any(Consumer.class))).thenReturn(requestSpec);
+        lenient().when(requestSpec.toolContext(anyMap())).thenReturn(requestSpec);
         lenient().when(requestSpec.stream()).thenReturn(streamSpec);
     }
 

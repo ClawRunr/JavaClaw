@@ -2,7 +2,6 @@ package ai.javaclaw;
 
 import ai.javaclaw.agent.ChatSessions;
 import ai.javaclaw.agent.DefaultAgent;
-import ai.javaclaw.agent.NoOneToAskAdvisor;
 import ai.javaclaw.agent.SessionTitles;
 import ai.javaclaw.agent.SessionTurns;
 import ai.javaclaw.agent.ToolApprovals;
@@ -26,8 +25,7 @@ import java.util.function.Function;
 
 /**
  * The main agent with tool approval, wired as {@code MainChatClientProvider} wires it: the tool
- * loop and the turn advisors on the main agent's manager ({@link MainAgentToolCalling}), and the
- * {@link NoOneToAskAdvisor} outside them. Only the model, the tools and the approval settings are
+ * loop and the turn advisors on the main agent's manager ({@link MainAgentToolCalling}). Only the model, the tools and the approval settings are
  * the test's; without settings, every tool asks. Sessions get no titles: the registry has no model
  * to write them.
  *
@@ -97,7 +95,6 @@ public final class ApprovingAgents {
                         .toolCallingManager(toolCalling.toolCallingManager())
                         .sessionIdInToolContext(true)
                         .build())
-                .defaultAdvisors(new NoOneToAskAdvisor(approvals))
                 .build();
         ChatClientRegistry noModels = (ChatClientRegistry) Proxy.newProxyInstance(ChatClientRegistry.class.getClassLoader(),
                 new Class<?>[]{ChatClientRegistry.class}, (proxy, method, args) -> null);
