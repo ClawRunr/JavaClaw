@@ -75,7 +75,7 @@ class ToolPermissionsViewBrowserTest {
 
     @BeforeEach
     void openBrowser() {
-        grants.active().forEach(grant -> grants.revoke(grant.id()));
+        grants.active().forEach(grant -> grants.revoke(grant.tool()));
         page = browser.newPage(new Browser.NewPageOptions().setLocale("en-US"));
         page.onPageError(error -> System.out.println("[browser] page error: " + error));
         page.route(url -> !url.startsWith("http://localhost:" + port + "/"), Route::abort);
@@ -88,18 +88,16 @@ class ToolPermissionsViewBrowserTest {
 
     @Test
     void listsTheActiveGrants() {
-        ToolGrants.Grant old = grants.grant("Edit", ToolGrants.Effect.ALLOW);
-        grants.revoke(old.id());
+        grants.grant("Edit", ToolGrants.Effect.ALLOW);
+        grants.revoke("Edit");
         grants.grant("WebFetch", ToolGrants.Effect.ALLOW);
-        ToolGrants.Grant write = grants.grant("Write", ToolGrants.Effect.DENY);
-        grants.used(write.id());
-        grants.used(write.id());
+        grants.grant("Write", ToolGrants.Effect.DENY);
 
         open();
 
         assertThat(rows()).containsExactly(
-                List.of("WebFetch", "Always allow", "Never", "0"),
-                List.of("Write", "Always deny", "used", "2"));
+                List.of("WebFetch", "Always allow"),
+                List.of("Write", "Always deny"));
         assertThat(page.locator("#tool-grants-empty").isVisible()).isFalse();
     }
 
@@ -156,9 +154,9 @@ class ToolPermissionsViewBrowserTest {
     }
 
     /**
-     * The grid's rows as their visible cells: tool, permission, last used, times used. "Last used"
-     * reads {@code Never} or {@code used}, as its time depends on the clock. The grid keeps a pool
-     * of row elements and hides the ones it does not need, so only shown rows count.
+     * The grid's rows as their visible cells: tool and permission; the created time depends on the
+     * clock. The grid keeps a pool of row elements and hides the ones it does not need, so only
+     * shown rows count.
      */
     @SuppressWarnings("unchecked")
     private List<List<String>> rows() {
@@ -168,14 +166,14 @@ class ToolPermissionsViewBrowserTest {
         page.waitForFunction("() => document.getElementById('tool-grants').querySelector('vaadin-button.revoke-grant')");
         return (List<List<String>>) page.evaluate(SHOWN_ROWS + """
                 .map(cells => cells.map(cell => cell.textContent.trim()))
-                .map(texts => [texts[0], texts[1], texts[3] === 'Never' ? 'Never' : 'used', texts[4]])""");
+                .map(texts => [texts[0], texts[1]])""");
     }
 
     /** Clicks the Revoke button of the shown row of the tool. */
     private void revoke(String tool) {
         rows();
         page.evaluate("tool => " + SHOWN_ROWS + """
-                .find(cells => cells[0].textContent.trim() === tool)[5].querySelector('vaadin-button').click()""", tool);
+                .find(cells => cells[0].textContent.trim() === tool)[3].querySelector('vaadin-button').click()""", tool);
     }
 
     /** The cell contents of each row the grid shows, in order, as a script expression. */

@@ -65,10 +65,6 @@ public class ToolPermissionsView extends VerticalLayout {
         grid.addColumn(grant -> grant.effect() == ToolGrants.Effect.ALLOW ? "Always allow" : "Always deny")
                 .setHeader("Permission").setKey("permission").setAutoWidth(true);
         grid.addColumn(grant -> format(grant.createdAt())).setHeader("Created").setKey("created").setAutoWidth(true);
-        grid.addColumn(grant -> grant.lastUsedAt() == null ? "Never" : format(grant.lastUsedAt()))
-                .setHeader("Last used").setKey("lastUsed").setAutoWidth(true);
-        grid.addColumn(ToolGrants.Grant::useCount).setHeader("Times used").setKey("timesUsed")
-                .setTextAlign(ColumnTextAlign.END).setAutoWidth(true);
         grid.addComponentColumn(this::revokeButton).setKey("revoke").setTextAlign(ColumnTextAlign.END).setAutoWidth(true);
 
         empty.setId("tool-grants-empty");
@@ -105,7 +101,7 @@ public class ToolPermissionsView extends VerticalLayout {
         dialog.setConfirmText("Revoke");
         dialog.setConfirmButtonTheme("error primary");
         dialog.addConfirmListener(event -> {
-            grants.revoke(grant.id());
+            grants.revoke(grant.tool());
             refresh();
         });
         dialog.open();

@@ -56,10 +56,7 @@ class ToolGrantsTest {
 
         assertThat(tools.runs).hasValue(1);
         assertThat(events).first().isEqualTo(new AgentEvent.Decided("call-1", "weather", ToolApprovalOutcome.ALLOWED_ALWAYS, true));
-        assertThat(stored("weather")).hasValueSatisfying(grant -> {
-            assertThat(grant.effect()).isEqualTo(ToolGrants.Effect.ALLOW);
-            assertThat(grant.useCount()).as("the call that created it is not a use").isZero();
-        });
+        assertThat(stored("weather")).hasValueSatisfying(grant -> assertThat(grant.effect()).isEqualTo(ToolGrants.Effect.ALLOW));
 
         // Later calls run without asking: in the web chat, a messaging channel and a scheduled task
         events.clear();
@@ -70,10 +67,6 @@ class ToolGrantsTest {
         agent.prompt(new AgentRequest(ConversationKey.task("task-1"), SessionKind.TASK, SessionChannel.INTERNAL, "Weather"), Answer.class);
 
         assertThat(tools.runs).hasValue(4);
-        assertThat(stored("weather")).hasValueSatisfying(grant -> {
-            assertThat(grant.useCount()).isEqualTo(3);
-            assertThat(grant.lastUsedAt()).isNotNull();
-        });
         assertThat(output).contains("session=" + first + " toolCall=call-1 tool=weather outcome=allowed_always")
                 .contains("session=" + second + " toolCall=call-2 tool=weather outcome=allowed_by_grant");
     }
@@ -93,7 +86,7 @@ class ToolGrantsTest {
         assertThat(events).doesNotHaveAnyElementsOfTypes(AgentEvent.AwaitingApproval.class);
         assertThat(model.resultSeen("call-2")).isEqualTo(ToolApprovals.BLOCKED_BY_POLICY_MESSAGE);
         assertThat(tools.runs).hasValue(0);
-        assertThat(stored("weather")).hasValueSatisfying(grant -> assertThat(grant.useCount()).isEqualTo(1));
+        assertThat(stored("weather")).hasValueSatisfying(grant -> assertThat(grant.effect()).isEqualTo(ToolGrants.Effect.DENY));
         assertThat(output).contains("session=" + first + " toolCall=call-1 tool=weather outcome=denied_always")
                 .contains("session=" + second + " toolCall=call-2 tool=weather outcome=denied_by_grant");
     }
@@ -121,13 +114,13 @@ class ToolGrantsTest {
     }
 
     @Test
-    void aNewGrantForAToolRevokesTheOldOne() {
-        ToolGrants.Grant allow = grants.grant("weather", ToolGrants.Effect.ALLOW);
+    void aNewGrantForAToolReplacesTheOldOne() {
+        grants.grant("weather", ToolGrants.Effect.ALLOW);
 
         ToolGrants.Grant deny = grants.grant("weather", ToolGrants.Effect.DENY);
 
         assertThat(grants.active()).containsExactly(deny);
-        assertThat(grants.revoke(allow.id())).as("already revoked").isFalse();
+        assertThat(grants.active("weather")).contains(deny);
     }
 
     @Test
@@ -138,13 +131,9 @@ class ToolGrantsTest {
                 "jdbc:h2:mem:grants-" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""), nanoseconds);
 
         ToolGrants.Grant grant = grants.grant("weather", ToolGrants.Effect.ALLOW);
-        grants.used(grant.id());
 
         assertThat(grant.createdAt()).isEqualTo(Instant.parse("2026-11-29T10:15:30.123Z"));
-        assertThat(grants.active()).singleElement().satisfies(stored -> {
-            assertThat(stored.createdAt()).isEqualTo(grant.createdAt());
-            assertThat(stored.lastUsedAt()).isEqualTo(grant.createdAt());
-        });
+        assertThat(grants.active()).containsExactly(grant);
     }
 
     @Test
@@ -152,14 +141,14 @@ class ToolGrantsTest {
         RecordingDataSource database = new RecordingDataSource();
         ToolGrants grants = new ToolGrants(database.dataSource);
         ToolGrants.Grant allow = grants.grant("weather", ToolGrants.Effect.ALLOW);
-        database.failing = sql -> sql.startsWith("INSERT INTO tool_grant");
+        database.failing = sql -> sql.startsWith("MERGE INTO tool_grant");
 
         assertThatThrownBy(() -> grants.grant("weather", ToolGrants.Effect.DENY)).isInstanceOf(RuntimeException.class);
 
         database.failing = _ -> false;
         assertThat(grants.active("weather")).contains(allow);
         assertThat(new ToolGrants(database.dataSource).active()).as("as stored")
-                .extracting(ToolGrants.Grant::id).containsExactly(allow.id());
+                .containsExactly(allow);
     }
 
     @Test
@@ -175,8 +164,7 @@ class ToolGrantsTest {
         askInTheWebChat(agent);
 
         assertThat(tools.runs).hasValue(2);
-        assertThat(database.on("tool_grant")).as("only the uses are written").allMatch(sql -> sql.startsWith("UPDATE tool_grant SET last_used_at"))
-                .hasSize(2);
+        assertThat(database.on("tool_grant")).isEmpty();
     }
 
     @Test
@@ -184,20 +172,20 @@ class ToolGrantsTest {
         DefaultAgent agent = agent(ToolApprovalSettings.askForEveryTool());
         assertThat(turns.status(askInTheWebChat(agent)).isParked()).isTrue();
 
-        ToolGrants.Grant allow = grants.grant("weather", ToolGrants.Effect.ALLOW);
+        grants.grant("weather", ToolGrants.Effect.ALLOW);
         assertThat(turns.status(askInTheWebChat(agent)).isParked()).isFalse();
         assertThat(tools.runs).hasValue(1);
 
-        grants.revoke(allow.id());
+        grants.revoke("weather");
         assertThat(turns.status(askInTheWebChat(agent)).isParked()).isTrue();
         assertThat(tools.runs).hasValue(1);
     }
 
     @Test
     void revokingAGrantMakesTheToolAskAgain() {
-        ToolGrants.Grant allow = grants.grant("weather", ToolGrants.Effect.ALLOW);
+        grants.grant("weather", ToolGrants.Effect.ALLOW);
 
-        assertThat(grants.revoke(allow.id())).isTrue();
+        assertThat(grants.revoke("weather")).isTrue();
         String sessionId = askInTheWebChat(agent(ToolApprovalSettings.askForEveryTool()));
 
         assertThat(tools.runs).hasValue(0);
@@ -218,7 +206,7 @@ class ToolGrantsTest {
                 new AgentEvent.Decided("call-b", "weather", ToolApprovalOutcome.ALLOWED_BY_GRANT, true));
         assertThat(tools.runs).hasValue(2);
         assertThat(turns.status(sessionId).isParked()).isFalse();
-        assertThat(stored("weather")).hasValueSatisfying(grant -> assertThat(grant.useCount()).isEqualTo(1));
+        assertThat(stored("weather")).hasValueSatisfying(grant -> assertThat(grant.effect()).isEqualTo(ToolGrants.Effect.ALLOW));
     }
 
     @Test
@@ -238,7 +226,7 @@ class ToolGrantsTest {
         assertThat(tools.runs).hasValue(0);
     }
 
-    /** The tool's active grant as stored, with its uses as they are now. */
+    /** The tool's grant as stored. */
     private java.util.Optional<ToolGrants.Grant> stored(String tool) {
         return grants.active().stream().filter(grant -> grant.tool().equals(tool)).findFirst();
     }

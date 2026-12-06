@@ -110,7 +110,7 @@ class ToolApprovalBrowserTest {
                 .map(Session::id)
                 .forEach(sessionRepository::delete);
         tools.runs.set(0);
-        grants.active().forEach(grant -> grants.revoke(grant.id()));
+        grants.active().forEach(grant -> grants.revoke(grant.tool()));
         page = newPage();
     }
 

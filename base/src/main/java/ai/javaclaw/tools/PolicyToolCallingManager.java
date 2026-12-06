@@ -33,12 +33,12 @@ import java.util.List;
  * </ol>
  * A refused call never runs: it gets {@link ToolApprovals#BLOCKED_BY_POLICY_MESSAGE} as its
  * result, or {@link ToolApprovals#NO_ONE_TO_ASK_MESSAGE} when nobody could be asked. A refused call and one decided by a grant are logged once they ran (a batch that waits
- * runs none), and a grant that decided a call counts the use.
+ * runs none).
  */
 final class PolicyToolCallingManager implements ToolCallingManager {
 
-    /** How a call of a tool is decided, and by which grant if one decides it. */
-    record Verdict(Kind kind, ToolGrants.Grant grant) {
+    /** How a call of a tool is decided, and whether a grant decides it. */
+    record Verdict(Kind kind, boolean byGrant) {
 
         enum Kind { DENY, ALLOW, ASK }
     }
@@ -68,13 +68,13 @@ final class PolicyToolCallingManager implements ToolCallingManager {
     /** In order: deny list, deny grant, allow grant, allow list, ask. */
     Verdict verdict(String tool) {
         if (settings.denies(tool)) {
-            return new Verdict(Verdict.Kind.DENY, null);
+            return new Verdict(Verdict.Kind.DENY, false);
         }
         ToolGrants.Grant grant = grants.active(tool).orElse(null);
         if (grant != null) {
-            return new Verdict(grant.effect() == ToolGrants.Effect.DENY ? Verdict.Kind.DENY : Verdict.Kind.ALLOW, grant);
+            return new Verdict(grant.effect() == ToolGrants.Effect.DENY ? Verdict.Kind.DENY : Verdict.Kind.ALLOW, true);
         }
-        return new Verdict(settings.allows(tool) ? Verdict.Kind.ALLOW : Verdict.Kind.ASK, null);
+        return new Verdict(settings.allows(tool) ? Verdict.Kind.ALLOW : Verdict.Kind.ASK, false);
     }
 
     @Override
@@ -125,8 +125,8 @@ final class PolicyToolCallingManager implements ToolCallingManager {
 
     /**
      * Logs each call that ran as the policy decided it: refused, not run because nobody can be
-     * asked, or decided by a grant, which counts the use. A call of a resumed turn that the owner decided, or that its decisions deny, is not
-     * the policy's.
+     * asked, or decided by a grant. A call of a resumed turn that the owner decided, or that its
+     * decisions deny, is not the policy's.
      */
     private void logDecidedByPolicy(Prompt prompt, ChatResponse chatResponse, ToolCallDecisions decisions, boolean canAsk) {
         String sessionId = sessionId(prompt);
@@ -151,8 +151,7 @@ final class PolicyToolCallingManager implements ToolCallingManager {
 
     private void logDecidedByPolicy(String sessionId, String key, String tool, boolean canAsk) {
         Verdict verdict = verdict(tool);
-        if (verdict.grant() != null) {
-            grants.used(verdict.grant().id());
+        if (verdict.byGrant()) {
             approvals.decidedByPolicy(sessionId, key, tool, verdict.kind() == Verdict.Kind.DENY
                     ? ToolApprovalOutcome.DENIED_BY_GRANT : ToolApprovalOutcome.ALLOWED_BY_GRANT);
         } else if (verdict.kind() == Verdict.Kind.DENY) {

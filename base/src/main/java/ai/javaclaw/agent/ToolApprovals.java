@@ -142,10 +142,7 @@ public class ToolApprovals {
             return decisions.with(decidedNow, asked.waiting().size());
         });
         if (decision.always()) {
-            ToolGrants.Grant grant = grants.grant(call.name(), decision.allows() ? ToolGrants.Effect.ALLOW : ToolGrants.Effect.DENY);
-            decidedNow.values().stream()
-                    .filter(outcome -> outcome == ToolApprovalOutcome.ALLOWED_BY_GRANT || outcome == ToolApprovalOutcome.DENIED_BY_GRANT)
-                    .forEach(_ -> grants.used(grant.id()));
+            grants.grant(call.name(), decision.allows() ? ToolGrants.Effect.ALLOW : ToolGrants.Effect.DENY);
         }
         List<PendingToolCall> calls = new ArrayList<>();
         decidedNow.forEach((key, outcome) -> {
@@ -157,8 +154,8 @@ public class ToolApprovals {
 
     /**
      * Whether this call of the session was decided here, for the turn that is resuming now: by the
-     * owner, or by a grant the owner's decision just created. It is logged already (and a grant's
-     * use counted), so the tool-calling manager leaves it alone.
+     * owner, or by a grant the owner's decision just created. It is logged already, so the
+     * tool-calling manager leaves it alone.
      */
     public boolean decidedByOwner(String sessionId, String toolCallKey) {
         Decided decisions = decided.get(sessionId);
