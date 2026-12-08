@@ -545,6 +545,37 @@
 /* The answer ended without this tool reporting back (returnDirect, or it threw). */
 .ar-tool--unanswered .ar-tool__dot { animation: none; background: var(--chat-text-faint); opacity: .7; }
 .ar-tool--failed .ar-tool__dot { animation: none; background: var(--chat-danger); }
+/* Waiting for the owner's Allow or Deny; a denied call never ran. */
+.ar-tool--awaiting .ar-tool__dot { animation: none; background: var(--chat-retry-text); }
+.ar-tool--awaiting .ar-tool__time { color: var(--chat-retry-text); }
+.ar-tool--denied .ar-tool__dot { animation: none; background: var(--chat-danger); }
+
+.ar-tool__approval {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-top: .75rem;
+}
+.ar-tool__question { margin-right: auto; color: var(--chat-text-secondary); font-size: .82rem; }
+.ar-tool__decide {
+    min-height: 32px;
+    padding: 0 .9rem;
+    border: 1px solid var(--chat-border-input);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--chat-text-secondary);
+    font: inherit;
+    font-size: .82rem;
+    cursor: pointer;
+}
+.ar-tool__decide:hover { color: var(--chat-text); border-color: rgba(255, 255, 255, .22); }
+.ar-tool__decide--allow { border-color: transparent; background: var(--chat-primary); color: var(--chat-on-primary); font-weight: 600; }
+.ar-tool__decide--deny-always { color: var(--chat-danger); }
+.ar-tool__decide--allow:hover { filter: brightness(1.08); color: var(--chat-on-primary); }
+.ar-tool__decide:focus-visible { outline: 2px solid var(--chat-primary); outline-offset: 1px; }
+.ar-tool__decide:disabled { opacity: .5; cursor: default; }
+.ar-tool__decision { margin-top: .5rem; color: var(--chat-text-muted); font-size: .8rem; }
 
 .ar-tool__detail { padding: .15rem .85rem .85rem 2.05rem; }
 .ar-tool__label {

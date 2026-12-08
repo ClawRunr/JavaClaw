@@ -33,6 +33,7 @@
         <div class="ar-side__footer">
             <nav class="ar-nav" aria-label="main navigation">
                 <a href="/settings/agents" class="ar-nav__link" hx-boost="false">Agents</a>
+                <a href="/ui/settings/tool-permissions" class="ar-nav__link" hx-boost="false">Tool permissions</a>
                 <a href="/onboarding" class="ar-nav__link" hx-boost="false">Settings</a>
                 <a href="http://localhost:{{ jobrunrDashboardPort }}" target="_blank" rel="noopener noreferrer" class="ar-nav__link">JobRunr Dashboard</a>
             </nav>

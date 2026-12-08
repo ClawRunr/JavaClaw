@@ -3,6 +3,7 @@ package ai.javaclaw.channels.discord;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ChatSessions;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.exceptions.InvalidTokenException;
@@ -27,7 +28,7 @@ class DiscordChannelAutoConfigurationTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private final ChannelRegistry channelRegistry = new ChannelRegistry();
-    private final DiscordChannel channel = new DiscordChannel("123", mock(Agent.class), new ChatCommands(mock(ChatSessions.class)), channelRegistry);
+    private final DiscordChannel channel = new DiscordChannel("123", mock(Agent.class), new ChatCommands(mock(ChatSessions.class)), mock(ChannelApprovals.class), channelRegistry);
 
     @Test
     void aRejectedTokenUnregistersTheChannelAndLogsOneErrorWithoutTheToken(CapturedOutput output) {

@@ -3,6 +3,7 @@ package ai.javaclaw.channels.telegram;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ChatSessions;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +39,7 @@ class TelegramChannelAutoConfigurationTest {
             .withConfiguration(AutoConfigurations.of(TelegramChannelAutoConfiguration.class, TelegramBotStarterConfiguration.class))
             .withBean(Agent.class, () -> mock(Agent.class))
             .withBean(ChatCommands.class, () -> new ChatCommands(mock(ChatSessions.class)))
+            .withBean(ChannelApprovals.class, () -> mock(ChannelApprovals.class))
             .withBean(ChannelRegistry.class, () -> channelRegistry)
             // Stands in for the real one, which calls the Telegram API on registration
             .withBean(TelegramBotsLongPollingApplication.class, () -> telegramApplication)

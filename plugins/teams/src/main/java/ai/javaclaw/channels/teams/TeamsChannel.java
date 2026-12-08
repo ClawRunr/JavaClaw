@@ -64,6 +64,15 @@ public class TeamsChannel implements Channel {
 
     /** Sends to the given conversation, e.g. as the reply to the message that came from it. */
     public void sendMessage(TeamsConversationReference reference, String message) {
+        send(reference, message, Map.of("type", "message", "text", message == null ? "" : message));
+    }
+
+    /** Sends text exactly as written, without Markdown formatting. */
+    public void sendPlainMessage(TeamsConversationReference reference, String message) {
+        send(reference, message, Map.of("type", "message", "textFormat", "plain", "text", message == null ? "" : message));
+    }
+
+    private void send(TeamsConversationReference reference, String message, Map<String, String> activity) {
         if (message == null || message.isBlank()) {
             return;
         }
@@ -73,7 +82,7 @@ public class TeamsChannel implements Channel {
                 + "v3/conversations/" + reference.conversationId() + "/activities";
 
         try {
-            String body = JSON.writeValueAsString(Map.of("type", "message", "text", message));
+            String body = JSON.writeValueAsString(activity);
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
                     .header("Authorization", "Bearer " + tokenProvider.getToken())
                     .header("Content-Type", "application/json")

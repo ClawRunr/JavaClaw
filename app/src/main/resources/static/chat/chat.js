@@ -1,6 +1,6 @@
 // htmx handles: WebSocket connect/send, OOB DOM swaps, form reset and Enter-to-send.
-// This script handles what htmx cannot: the streamed JSON frames (text, tool calls, done, error),
-// the connection status, rendering agent text as Markdown (markdown.js), filtering the chat list
+// This script handles what htmx cannot: the streamed JSON frames (text, tool calls, tool approval,
+// done, error), the connection status, rendering agent text as Markdown (markdown.js), filtering the chat list
 // and the rename field in the header.
 (function () {
     'use strict';
@@ -29,7 +29,11 @@
         if (btn) btn.disabled = !enabled;
     }
 
-    document.body.addEventListener('htmx:wsOpen', function () {
+    // The open WebSocket, to send the owner's decision on a tool call
+    var socket = null;
+
+    document.body.addEventListener('htmx:wsOpen', function (e) {
+        socket = e.detail.socketWrapper;
         setStatus('ok');
         setComposerEnabled(true);
     });
@@ -155,6 +159,10 @@
             renderToolCall(id, frame.data);
         } else if (frame.type === 'toolResult') {
             renderToolResult(frame.data);
+        } else if (frame.type === 'approval') {
+            renderApproval(id, frame.data);
+        } else if (frame.type === 'decided') {
+            renderDecided(id, frame.data);
         } else if (frame.type === 'done') {
             clearTypingIndicator();
             endTurn(id, 'ar-tool--unanswered', 'no result');
@@ -176,12 +184,23 @@
     // One agent message per turn: a tool group on top (once a tool runs), then the turn's text.
     // Text is split into segments at each tool call, as history stores one message per segment,
     // so every segment renders the same live and after a reload.
+    // A turn that stopped on tool calls waiting for approval goes on in the same message once they
+    // are decided, as history shows it after a reload; a new question starts a new message.
     var turns = {};     // session id -> { article, body, group, segment }
     var toolCalls = {}; // tool call id -> { el, turn, sessionId, startedAt }
+    var parked = {};    // session id -> the turn waiting for the owner's decisions
 
     function currentTurn(sessionId) {
         var turn = turns[sessionId];
         if (turn && turn.article.isConnected) return turn;
+
+        var held = parked[sessionId];
+        delete parked[sessionId];
+        if (held && held.article.isConnected && held.article === document.getElementById('chat-messages').lastElementChild) {
+            held.segment = null;
+            turns[sessionId] = held;
+            return held;
+        }
 
         var template = document.getElementById('agent-message-template');
         var article = template.content.firstElementChild.cloneNode(true);
@@ -279,10 +298,20 @@
             article.removeAttribute('data-tools');
             if (!Array.isArray(calls) || !calls.length) return;
 
-            var group = addToolGroup(article.querySelector('.ar-msg__body'), Date.parse(calls[0].calledAt));
+            var body = article.querySelector('.ar-msg__body');
+            var group = addToolGroup(body, Date.parse(calls[0].calledAt));
+            var sessionId = root.getAttribute('data-session-id');
             calls.forEach(function (call) {
                 var el = addToolRow(group, call);
-                if (call.resultAt) {
+                if (call.awaiting || call.decided) {
+                    // The session waits on this call: the answer goes on in this message once decided
+                    parked[sessionId] = { article: article, body: body, group: group, segment: null };
+                    if (call.awaiting) {
+                        showToolAwaiting(el, sessionId, call.id, call.canGrant);
+                    } else {
+                        decided(el, sessionId, call.id, call.decided, parked[sessionId]);
+                    }
+                } else if (call.resultAt) {
                     var resultAt = Date.parse(call.resultAt);
                     showToolResult(el, resultAt - Date.parse(call.calledAt), call.output);
                     if (call.truncated) {
@@ -298,6 +327,128 @@
             });
             updateGroup(group);
         });
+    }
+
+    // --- Tool approval -------------------------------------------------------
+    // Every tool call waits for the owner's Allow or Deny. The server sends an approval frame with
+    // the calls the turn stopped on; each row shows its full arguments and the two buttons, and the
+    // decision goes back over the WebSocket. A decided frame, sent to every tab showing the session,
+    // shows the outcome. History marks the calls a session still waits on, so a reload shows them
+    // again.
+    var awaiting = {}; // tool call key -> { el, sessionId }
+
+    // What the row says once a call is decided; a lasting decision names the tool it applies to.
+    var OUTCOMES = {
+        allowed:          { cls: 'ar-tool--allowed',    label: 'allowed', note: function () { return 'Allowed'; } },
+        allowed_always:   { cls: 'ar-tool--allowed',    label: 'allowed',
+                            note: function (name) { return 'Allowed. ' + name + ' will always run without asking.'; } },
+        allowed_by_grant: { cls: 'ar-tool--allowed',    label: 'allowed',
+                            note: function (name) { return 'Allowed. ' + name + ' always runs without asking.'; } },
+        denied:           { cls: 'ar-tool--denied',     label: 'denied',  note: function () { return 'Denied: not run'; } },
+        denied_always:    { cls: 'ar-tool--denied',     label: 'denied',
+                            note: function (name) { return 'Denied. ' + name + ' will never run.'; } },
+        denied_by_grant:  { cls: 'ar-tool--denied',     label: 'denied',
+                            note: function (name) { return 'Denied. ' + name + ' never runs.'; } },
+        moved_on:         { cls: 'ar-tool--unanswered', label: 'not run', note: function () { return 'Not run: you sent a new message'; } },
+        no_one_to_ask:    { cls: 'ar-tool--unanswered', label: 'not run', note: function () { return 'Not run: no one could be asked'; } }
+    };
+
+    // The buttons of a waiting call: the decision each sends, and its label. The lasting ones only
+    // where the server offers them.
+    var DECISIONS = [
+        { value: 'allow',        label: 'Allow once' },
+        { value: 'allow_always', label: 'Always allow', lasting: true },
+        { value: 'deny',         label: 'Deny' },
+        { value: 'deny_always',  label: 'Always deny', lasting: true }
+    ];
+
+    function renderApproval(sessionId, calls) {
+        var turn = currentTurn(sessionId);
+        flushSegment(turn);
+        (calls || []).forEach(function (call) {
+            var entry = call.id ? toolCalls[call.id] : null;
+            var el;
+            if (entry && entry.el.isConnected) {
+                el = entry.el;
+                delete toolCalls[call.id];
+            } else {
+                if (!turn.group) turn.group = addToolGroup(turn.body, Date.now());
+                el = addToolRow(turn.group, call);
+            }
+            if (call.awaiting) {
+                showToolAwaiting(el, sessionId, call.id, call.canGrant);
+            } else if (call.decided) {
+                decided(el, sessionId, call.id, call.decided, turn);
+            }
+        });
+        if (turn.group) updateGroup(turn.group);
+        parked[sessionId] = turn;
+        clearTypingIndicator();
+    }
+
+    function renderDecided(sessionId, data) {
+        var entry = data.id ? awaiting[data.id] : null;
+        if (!entry || !entry.el.isConnected || entry.sessionId !== sessionId) return;
+        decided(entry.el, sessionId, data.id, data.outcome, parked[sessionId] || turns[sessionId]);
+    }
+
+    /** Shows the decision on a row; an allowed call then waits for its result like any other. */
+    function decided(el, sessionId, key, outcome, turn) {
+        delete awaiting[key];
+        showToolDecided(el, outcome);
+        if (OUTCOMES[outcome] && OUTCOMES[outcome].cls === 'ar-tool--allowed' && turn) {
+            toolCalls[key] = { el: el, turn: turn, sessionId: sessionId, startedAt: Date.now() };
+        }
+    }
+
+    /** A row waiting for the owner: its full arguments open, with the decisions it is offered. */
+    function showToolAwaiting(el, sessionId, key, canGrant) {
+        el.classList.add('ar-tool--awaiting');
+        el.querySelector('.ar-tool__time').textContent = 'waiting for you';
+        var row = el.querySelector('.ar-tool__row');
+        row.setAttribute('aria-expanded', 'true');
+        row.nextElementSibling.hidden = false;
+
+        var actions = document.createElement('div');
+        actions.className = 'ar-tool__approval';
+        var question = document.createElement('span');
+        question.className = 'ar-tool__question';
+        question.textContent = 'Run this tool?';
+        actions.appendChild(question);
+        DECISIONS.forEach(function (decision) {
+            if (decision.lasting && !canGrant) return;
+            actions.appendChild(decisionButton(el, sessionId, key, decision.value, decision.label));
+        });
+        el.querySelector('.ar-tool__detail').appendChild(actions);
+        awaiting[key] = { el: el, sessionId: sessionId };
+    }
+
+    function decisionButton(el, sessionId, key, decision, label) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'ar-tool__decide ar-tool__decide--' + decision.replace('_', '-');
+        button.textContent = label;
+        button.addEventListener('click', function () {
+            if (!socket) return;
+            // Until the server answers with the outcome, the row takes no second decision
+            el.querySelectorAll('.ar-tool__decide').forEach(function (b) { b.disabled = true; });
+            socket.send(JSON.stringify({ type: 'toolDecision', sessionId: sessionId, key: key, decision: decision }));
+        });
+        return button;
+    }
+
+    function showToolDecided(el, outcome) {
+        var shown = OUTCOMES[outcome] || OUTCOMES.denied;
+        el.classList.remove('ar-tool--awaiting');
+        el.classList.add(shown.cls);
+        var actions = el.querySelector('.ar-tool__approval');
+        if (actions) actions.remove();
+        el.querySelector('.ar-tool__time').textContent = shown.label;
+        var note = document.createElement('div');
+        note.className = 'ar-tool__decision';
+        note.textContent = shown.note(el.querySelector('.ar-tool__name').textContent);
+        var detail = el.querySelector('.ar-tool__detail');
+        detail.insertBefore(note, detail.firstChild);
     }
 
     /** A new, empty tool group on top of a message body. */
