@@ -10,6 +10,7 @@ import ai.javaclaw.tools.AutoDiscoveredTool;
 import ai.javaclaw.tools.CheckListTool;
 import ai.javaclaw.tools.McpTool;
 import ai.javaclaw.tools.JavaClawTaskTool;
+import ai.javaclaw.usage.TokenUsageAdvisor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.agent.common.task.subagent.SubagentType;
@@ -65,6 +66,7 @@ public class MainChatClientProvider {
     private final ConfigurationManager configurationManager;
     private final SubagentStore subagentStore;
     private final Set<AutoDiscoveredTool<?>> autoDiscoveredTools;
+    private final TokenUsageAdvisor tokenUsageAdvisor;
     private final Resource workspace;
     private final List<Resource> skillPaths;
 
@@ -79,6 +81,7 @@ public class MainChatClientProvider {
                                   ConfigurationManager configurationManager,
                                   SubagentStore subagentStore,
                                   Set<AutoDiscoveredTool<?>> autoDiscoveredTools,
+                                  TokenUsageAdvisor tokenUsageAdvisor,
                                   @Value("${agent.workspace:Unknown}") Resource workspace,
                                   @Value("${agent.skills.paths}") List<Resource> skillPaths) {
         this.registry = registry;
@@ -90,6 +93,7 @@ public class MainChatClientProvider {
         this.configurationManager = configurationManager;
         this.subagentStore = subagentStore;
         this.autoDiscoveredTools = autoDiscoveredTools;
+        this.tokenUsageAdvisor = tokenUsageAdvisor;
         this.workspace = workspace;
         this.skillPaths = skillPaths;
         this.chatClient = build();
@@ -126,7 +130,8 @@ public class MainChatClientProvider {
                     .defaultAdvisors(TurnAdvisors.builder(sessionService)
                             .toolCallingManager(toolCallingManager)
                             .sessionIdInToolContext(true)
-                            .build());
+                            .build())
+                    .defaultAdvisors(tokenUsageAdvisor);
             return builder.build();
         } catch (IOException e) {
             throw new IllegalStateException("Failed to build the main chat client", e);
@@ -171,7 +176,7 @@ public class MainChatClientProvider {
             // Agents reference their own provider entry by name, so builders are keyed by provider name.
             Map<String, ChatClient.Builder> builders = new LinkedHashMap<>();
             for (String name : registry.availableNames()) {
-                builders.put(name, registry.builderFor(name));
+                builders.put(name, registry.builderFor(name).defaultAdvisors(tokenUsageAdvisor));
             }
             if (builders.isEmpty()) {
                 return null;
