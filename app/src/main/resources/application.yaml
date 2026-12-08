@@ -35,6 +35,22 @@ agent:
   workspace: file:./workspace/
   skills:
     paths: classpath:/META-INF/skills
+  # Every other tool asks the owner first in the web chat, and is denied where nobody can be asked
+  # (messaging channels, scheduled tasks). A tool in both lists is denied.
+  approval:
+    # Tools that run without asking. Don't add tools that write, send or run commands.
+    allow:
+      - Read
+      - Skill
+      - toolSearchTool
+      - CheckListTool
+      - listRecurringTasks
+      - getText
+      - waitForSelector
+      - closeBrowser
+      - takeScreenshot
+    # Tools that never run: a call gets "This tool is blocked by JavaClaw's settings."
+    deny: []
 jobrunr:
   background-job-server:
     enabled: true

@@ -5,6 +5,15 @@ import ai.javaclaw.agent.AgentEvent;
 import ai.javaclaw.agent.AgentRequest;
 import ai.javaclaw.agent.ChatCommands;
 import ai.javaclaw.agent.ChatHistory;
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolDecision;
+import ai.javaclaw.ApprovingAgents;
+import ai.javaclaw.agent.PendingToolCall;
+import ai.javaclaw.agent.ToolApprovalOutcome;
+import ai.javaclaw.agent.ToolThenAnswerModel;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.web.util.HtmlUtils;
+import org.springaicommunity.session.turn.TurnService;
 import ai.javaclaw.agent.ChatSessions;
 import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
@@ -54,8 +63,9 @@ class ChatChannelTest {
     private final SessionService sessionService = DefaultSessionService.builder().sessionRepository(repository).build();
     private final ChatSessions chatSessions = new ChatSessions(sessionService, repository);
     private final Agent agent = mock(Agent.class);
+    private final ToolApprovals toolApprovals = new ToolApprovals(sessionService, new TurnService(sessionService), ApprovingAgents.grants());
     private final ChatChannel chatChannel = new ChatChannel(agent, new ChannelRegistry(), chatSessions,
-            new ChatCommands(chatSessions), new ChatHistory(sessionService), new ObjectMapper());
+            new ChatCommands(chatSessions), new ChatHistory(sessionService), toolApprovals, new ObjectMapper());
 
     // -----------------------------------------------------------------------
     // Tabs and views
@@ -220,8 +230,9 @@ class ChatChannelTest {
         chatChannel.chat(first.shownSessionId(), "milk?");
         chatChannel.chat(second.shownSessionId(), "museums?");
 
-        verify(agent).respondTo(eq(AgentRequest.chat(WEB, groceries, SessionChannel.WEB, "milk?")), any());
-        verify(agent).respondTo(eq(AgentRequest.chat(WEB, lisbon, SessionChannel.WEB, "museums?")), any());
+        // The web chat can ask the owner to approve tool calls, and offers lasting decisions
+        verify(agent).respondTo(eq(AgentRequest.chat(WEB, groceries, SessionChannel.WEB, "milk?").askingTheOwnerForGrants()), any());
+        verify(agent).respondTo(eq(AgentRequest.chat(WEB, lisbon, SessionChannel.WEB, "museums?").askingTheOwnerForGrants()), any());
     }
 
     @Test
@@ -262,6 +273,99 @@ class ChatChannelTest {
         assertThat(Instant.parse((String) frames.get(0).get("time"))).isBetween(Instant.now().minusSeconds(60), Instant.now());
         assertThat(sameSession.frames()).hasSize(4);
         assertThat(otherSession.frames()).isEmpty();
+    }
+
+    // -----------------------------------------------------------------------
+    // Tool approval
+    // -----------------------------------------------------------------------
+
+    @Test
+    void theCallsATurnWaitsOnGoOnlyToTabsShowingItsSession() throws IOException {
+        Tab first = open("tab-1");
+        String parked = first.shownSessionId();
+        Tab sameSession = open("tab-2");
+        chatSessions.create(WEB, SessionKind.CHAT, SessionChannel.WEB, null);
+        Tab otherSession = open("tab-3");
+        agentStreams(events -> {
+            events.accept(new AgentEvent.ToolCall("call-1", "weather", "{\"city\":\"Paris\"}"));
+            events.accept(new AgentEvent.AwaitingApproval(List.of(new PendingToolCall("call-1", "weather", "{\"city\":\"Paris\"}", null)), false));
+            events.accept(new AgentEvent.Done());
+        });
+
+        chatChannel.chat(parked, "Weather in Paris?");
+
+        assertThat(first.frames()).extracting(frame -> frame.get("type")).containsExactly("toolCall", "approval", "done");
+        assertThat(first.frames().get(1)).containsEntry("sessionId", parked).containsEntry("data", List.of(
+                Map.of("id", "call-1", "name", "weather", "input", "{\"city\":\"Paris\"}", "awaiting", true)));
+        assertThat(sameSession.frames()).hasSize(3);
+        assertThat(otherSession.frames()).isEmpty();
+    }
+
+    @Test
+    void theApprovalFrameOffersLastingDecisionsOnlyWhereTheTurnAllowsThem() throws IOException {
+        Tab tab = open("tab-1");
+        String parked = tab.shownSessionId();
+        PendingToolCall call = new PendingToolCall("call-1", "weather", "{}", null);
+        agentStreams(events -> {
+            events.accept(new AgentEvent.AwaitingApproval(List.of(call), true));
+            events.accept(new AgentEvent.AwaitingApproval(List.of(call), false));
+        });
+
+        chatChannel.chat(parked, "Weather?");
+
+        assertThat(tab.frames()).extracting(frame -> frame.get("data")).containsExactly(
+                List.of(Map.of("id", "call-1", "name", "weather", "input", "{}", "awaiting", true, "canGrant", true)),
+                List.of(Map.of("id", "call-1", "name", "weather", "input", "{}", "awaiting", true)));
+    }
+
+    @Test
+    void aDecisionShowsItsOutcomeAndStreamsTheRestOfTheAnswerToTheSessionsTabs() throws IOException {
+        Tab tab = open("tab-1");
+        String parked = tab.shownSessionId();
+        chatSessions.create(WEB, SessionKind.CHAT, SessionChannel.WEB, null);
+        Tab otherSession = open("tab-2");
+        doAnswer(invocation -> {
+            Consumer<AgentEvent> events = invocation.getArgument(5);
+            events.accept(new AgentEvent.Decided("call-1", "weather", ToolApprovalOutcome.ALLOWED, true));
+            events.accept(new AgentEvent.ToolResult("call-1", "weather", "sunny"));
+            events.accept(new AgentEvent.Token("It is sunny."));
+            events.accept(new AgentEvent.Done());
+            return null;
+        }).when(agent).decide(eq(WEB), eq(parked), eq("call-1"), eq(ToolDecision.ALLOW), eq(true), any());
+
+        chatChannel.decide(parked, "call-1", ToolDecision.ALLOW);
+
+        assertThat(tab.frames()).extracting(frame -> frame.get("type")).containsExactly("decided", "toolResult", "chunk", "done");
+        assertThat(tab.frames().getFirst()).containsEntry("data", Map.of("id", "call-1", "name", "weather", "outcome", "allowed"));
+        assertThat(tab.html()).contains("ar-typing");
+        assertThat(otherSession.frames()).isEmpty();
+    }
+
+    @Test
+    void aParkedSessionShowsTheCallItWaitsOnAgainWhenItIsShown() throws IOException {
+        String parked = chatSessions.create(WEB, SessionKind.CHAT, SessionChannel.WEB, "Weather");
+        ApprovingAgents.agent(new ToolThenAnswerModel("weather", "{\"city\":\"Paris\"}"), sessionService, chatSessions, new WeatherTools())
+                .respondTo(AgentRequest.chat(WEB, parked, SessionChannel.WEB, "Weather in Paris?").askingTheOwner(), _ -> { });
+        String other = chatSessions.create(WEB, SessionKind.CHAT, SessionChannel.WEB, "Other");
+        Tab tab = open("tab-1");
+        assertThat(tab.shownSessionId()).isEqualTo(other);
+
+        chatChannel.switchTo(tab.socket, parked);
+
+        String tools = HtmlUtils.htmlUnescape(tab.lastView().replaceAll("(?s).*data-tools=\"([^\"]*)\".*", "$1"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> calls = new ObjectMapper().readValue(tools, List.class);
+        assertThat(calls).singleElement().satisfies(call -> assertThat(call)
+                .containsEntry("id", "call-1").containsEntry("name", "weather").containsEntry("awaiting", true)
+                .containsEntry("canGrant", true)
+                .doesNotContainKey("resultAt"));
+    }
+
+    static class WeatherTools {
+        @Tool(description = "Current weather for a city")
+        String weather(String city) {
+            return "sunny";
+        }
     }
 
     @Test

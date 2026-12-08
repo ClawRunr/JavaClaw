@@ -7,6 +7,7 @@ import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.channels.Channel;
 import ai.javaclaw.channels.ChannelMessageReceivedEvent;
+import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.entities.Message;
@@ -29,16 +30,21 @@ public class DiscordChannel extends ListenerAdapter implements Channel {
     private final String allowedUserId;
     private final Agent agent;
     private final ChatCommands chatCommands;
+    private final ChannelApprovals channelApprovals;
     private final ChannelRegistry channelRegistry;
     private volatile MessageChannel lastChannel;
 
-    public DiscordChannel(String allowedUserId, Agent agent, ChatCommands chatCommands, ChannelRegistry channelRegistry) {
+    /** Approval requests go out as Discord Markdown with its formatting escaped, within Discord's limit. */
+    private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.markdown(2000);
+
+    public DiscordChannel(String allowedUserId, Agent agent, ChatCommands chatCommands, ChannelApprovals channelApprovals,
+                          ChannelRegistry channelRegistry) {
         this.allowedUserId = normalizeUserId(allowedUserId);
         this.agent = agent;
         this.chatCommands = chatCommands;
+        this.channelApprovals = channelApprovals;
         this.channelRegistry = channelRegistry;
         channelRegistry.registerChannel(this);
-        log.info("Started Discord integration");
     }
 
     @Override
@@ -64,9 +70,19 @@ public class DiscordChannel extends ListenerAdapter implements Channel {
         lastChannel = channel;
         channelRegistry.publishMessageReceivedEvent(new ChannelMessageReceivedEvent(getName(), content));
         ConversationKey conversation = ConversationKey.discord(channel.getId());
-        String response = chatCommands.handle(conversation, SessionChannel.DISCORD, content).orElseGet(() ->
-                agent.respondTo(AgentRequest.chat(conversation, SessionChannel.DISCORD, content)));
-        reply(channel, response);
+        // Only a DM with the owner can be asked to approve a tool call; a server channel cannot
+        boolean privateChat = event.isFromType(ChannelType.PRIVATE);
+        ChannelApprovals.Reply response = channelApprovals
+                .handleCommand(conversation, SessionChannel.DISCORD, content, () -> null, REQUEST_FORMAT)
+                .or(() -> chatCommands.handle(conversation, SessionChannel.DISCORD, content).map(ChannelApprovals.Reply::of))
+                .orElseGet(() -> {
+                    AgentRequest request = AgentRequest.chat(conversation, SessionChannel.DISCORD, content);
+                    return channelApprovals.respond(privateChat ? request.askingTheOwner() : request, REQUEST_FORMAT);
+                });
+        if (!response.answer().isBlank()) {
+            reply(channel, response.answer());
+        }
+        response.requests().forEach(request -> reply(channel, request));
     }
 
     @Override

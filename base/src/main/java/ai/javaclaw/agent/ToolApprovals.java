@@ -1,0 +1,265 @@
+package ai.javaclaw.agent;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springaicommunity.session.turn.Question;
+import org.springaicommunity.session.turn.ToolConfirmationQuestion;
+import org.springaicommunity.session.turn.TurnService;
+import org.springframework.ai.model.tool.ToolCallDecision;
+import org.springframework.ai.model.tool.ToolCallDecisions;
+import org.springframework.ai.session.Session;
+import org.springframework.ai.session.SessionEvent;
+import org.springframework.ai.session.SessionService;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The owner's approval of tool calls. Every call of the main agent needs it: the turn parks on the
+ * calls with Spring AI's tool call confirmation and the Session Extensions turn advisor, and resumes
+ * once each waiting call is decided. A parked turn is kept in the session log, so it survives a
+ * restart.
+ *
+ * <p>Every outcome is logged here, as one INFO line per call: the session, the call's key, the tool,
+ * the {@link ToolApprovalOutcome} and the channel the session belongs to. Arguments are never logged.
+ */
+@Component
+public class ToolApprovals {
+
+    private static final Logger log = LoggerFactory.getLogger(ToolApprovals.class);
+
+    /** What the model is told about a call the owner denied. */
+    public static final String DENY_MESSAGE = "The user did not approve this action. Do not call it again for this request.";
+
+    /** What the model is told about a call of a tool in {@code agent.approval.deny}. */
+    public static final String BLOCKED_BY_POLICY_MESSAGE = "This tool is blocked by JavaClaw's settings.";
+
+    /**
+     * Whether the caller can ask the owner to approve a tool call, in the tool context; without it,
+     * nobody can, and a call that would ask is not run.
+     */
+    public static final String CAN_ASK_TOOL_CONTEXT_KEY = "javaclaw_can_ask";
+
+    /** What the model is told about a call nobody could be asked about. */
+    public static final String NO_ONE_TO_ASK_MESSAGE = "No one could be asked to approve this action here, so it was not run.";
+
+    private final SessionService sessionService;
+    private final TurnService turns;
+    private final ToolGrants grants;
+
+    /**
+     * The owner's decisions on some of the calls of a parked reply while others still wait, by
+     * session. Kept in memory only: after a restart the owner decides them again.
+     */
+    private final Map<String, Decided> decided = new ConcurrentHashMap<>();
+
+    public ToolApprovals(SessionService sessionService, TurnService turns, ToolGrants grants) {
+        this.sessionService = sessionService;
+        this.turns = turns;
+        this.grants = grants;
+    }
+
+    /**
+     * The calls the session waits on, in order, each with the owner's decision when other calls of
+     * the same reply still wait.
+     *
+     * @return empty when the session is not parked on tool calls
+     */
+    public List<PendingToolCall> pending(String sessionId) {
+        Asked asked = asked(sessionId);
+        if (asked == null) {
+            return List.of();
+        }
+        Decided decisions = decided.get(sessionId);
+        Map<String, ToolApprovalOutcome> outcomes = decisions != null && decisions.questionId().equals(asked.questionId())
+                ? decisions.outcomes() : Map.of();
+        return asked.waiting().stream()
+                .map(call -> new PendingToolCall(call.key(), call.name(), call.arguments(), outcomes.get(call.key())))
+                .toList();
+    }
+
+    /**
+     * Records the owner's decision on one call the session waits on, and logs it. "Always allow"
+     * and "Always deny" also grant the call's tool that effect from now on, and decide the other
+     * calls of the same tool that wait in the same reply the same way.
+     *
+     * @param canGrant whether the caller may make a lasting decision ({@link ToolDecision#always()})
+     * @return the calls decided, with the decisions on every call of the paused reply once none
+     * waits any more, to resume the turn with. After a resume, call {@link #resumed}.
+     * @throws IllegalArgumentException if the session is not parked with that call waiting, the call
+     *                                  was decided already, or the decision is a lasting one the
+     *                                  caller may not make
+     */
+    Decision decide(String sessionId, String toolCallKey, ToolDecision decision, boolean canGrant) {
+        if (decision.always() && !canGrant) {
+            throw new IllegalArgumentException("A lasting decision on tool call " + toolCallKey + " of session " + sessionId
+                    + " cannot be made here");
+        }
+        Asked asked = asked(sessionId);
+        ToolConfirmationQuestion.ToolCall call = asked == null ? null : asked.waiting().stream()
+                .filter(waiting -> waiting.key().equals(toolCallKey))
+                .findFirst()
+                .orElse(null);
+        if (call == null) {
+            throw new IllegalArgumentException("Session " + sessionId + " is not waiting for a decision on tool call " + toolCallKey);
+        }
+        Map<String, ToolApprovalOutcome> decidedNow = new LinkedHashMap<>();
+        Decided after = decided.compute(sessionId, (_, current) -> {
+            Decided decisions = current == null || !current.questionId().equals(asked.questionId())
+                    ? new Decided(asked.questionId(), Map.of(), false) : current;
+            if (decisions.resuming() || decisions.outcomes().containsKey(toolCallKey)) {
+                throw new IllegalArgumentException("Tool call " + toolCallKey + " of session " + sessionId + " is decided already");
+            }
+            decidedNow.clear();
+            decidedNow.put(toolCallKey, outcome(decision));
+            if (decision.always()) {
+                // The new grant decides the other calls of the tool that wait in this reply
+                asked.waiting().stream()
+                        .filter(other -> other.name().equals(call.name()) && !decisions.outcomes().containsKey(other.key()))
+                        .forEach(other -> decidedNow.putIfAbsent(other.key(),
+                                decision.allows() ? ToolApprovalOutcome.ALLOWED_BY_GRANT : ToolApprovalOutcome.DENIED_BY_GRANT));
+            }
+            return decisions.with(decidedNow, asked.waiting().size());
+        });
+        if (decision.always()) {
+            grants.grant(call.name(), decision.allows() ? ToolGrants.Effect.ALLOW : ToolGrants.Effect.DENY);
+        }
+        List<PendingToolCall> calls = new ArrayList<>();
+        decidedNow.forEach((key, outcome) -> {
+            log(sessionId, key, call.name(), outcome);
+            calls.add(new PendingToolCall(key, call.name(), "", outcome));
+        });
+        return new Decision(List.copyOf(calls), after.resuming() ? toolCallDecisions(asked.question(), after.outcomes()) : null);
+    }
+
+    /**
+     * Whether this call of the session was decided here, for the turn that is resuming now: by the
+     * owner, or by a grant the owner's decision just created. It is logged already, so the
+     * tool-calling manager leaves it alone.
+     */
+    public boolean decidedByOwner(String sessionId, String toolCallKey) {
+        Decided decisions = decided.get(sessionId);
+        return decisions != null && decisions.resuming() && decisions.outcomes().containsKey(toolCallKey);
+    }
+
+    private static ToolApprovalOutcome outcome(ToolDecision decision) {
+        return switch (decision) {
+            case ALLOW -> ToolApprovalOutcome.ALLOWED;
+            case ALLOW_ALWAYS -> ToolApprovalOutcome.ALLOWED_ALWAYS;
+            case DENY -> ToolApprovalOutcome.DENIED;
+            case DENY_ALWAYS -> ToolApprovalOutcome.DENIED_ALWAYS;
+        };
+    }
+
+    /** The turn that the owner's decisions resumed has finished, or failed. */
+    void resumed(String sessionId) {
+        decided.computeIfPresent(sessionId, (_, decisions) -> decisions.resuming() ? null : decisions);
+    }
+
+    /**
+     * The owner sent new text instead of deciding: the turn advisor denies the waiting calls, so
+     * none of them runs. Logs each and forgets the decisions made so far.
+     */
+    void movedOnFrom(String sessionId, List<PendingToolCall> waiting) {
+        decided.remove(sessionId);
+        waiting.forEach(call -> log(sessionId, call.key(), call.name(), ToolApprovalOutcome.MOVED_ON));
+    }
+
+    /**
+     * Logs a call the policy decided without asking: refused for the deny list or because nobody
+     * can be asked, or decided by a grant.
+     */
+    public void decidedByPolicy(String sessionId, String toolCallKey, String toolName, ToolApprovalOutcome outcome) {
+        log(sessionId, toolCallKey, toolName, outcome);
+    }
+
+    /** The one place an outcome is logged, with the channel the session belongs to. */
+    private void log(String sessionId, String toolCallKey, String toolName, ToolApprovalOutcome outcome) {
+        log.info("Tool approval: session={} toolCall={} tool={} outcome={} channel={}", sessionId, toolCallKey, toolName,
+                outcome.value(), channel(sessionId));
+    }
+
+    /** The channel the session came from, as its metadata names it. */
+    private String channel(String sessionId) {
+        try {
+            Session session = sessionService.findById(sessionId);
+            Object channel = session == null ? null : session.metadata().get(SessionChannel.ATTRIBUTE);
+            return channel == null ? "unknown" : channel.toString();
+        } catch (RuntimeException e) {
+            return "unknown";
+        }
+    }
+
+    /** The question the session is parked on, or null when it is not parked on tool calls. */
+    private Asked asked(String sessionId) {
+        if (!turns.status(sessionId).isParked()) {
+            return null;
+        }
+        SessionEvent pending = turns.pendingQuestion(sessionId);
+        if (pending == null) {
+            return null;
+        }
+        Question question = Question.from(pending);
+        if (!Question.KIND_TOOL_CONFIRMATION.equals(question.kind())) {
+            return null;
+        }
+        return new Asked(pending.getId(), ToolConfirmationQuestion.from(question));
+    }
+
+    /** The decisions on every call of the reply: as the owner decided, and allowed for a call that does not wait. */
+    private static ToolCallDecisions toolCallDecisions(ToolConfirmationQuestion question, Map<String, ToolApprovalOutcome> outcomes) {
+        return new ToolCallDecisions(question.toolCalls().stream()
+                .map(call -> {
+                    ToolApprovalOutcome outcome = outcomes.get(call.key());
+                    if (outcome == ToolApprovalOutcome.DENIED || outcome == ToolApprovalOutcome.DENIED_ALWAYS) {
+                        return ToolCallDecision.deny(call.key(), DENY_MESSAGE);
+                    }
+                    if (outcome == ToolApprovalOutcome.DENIED_BY_GRANT) {
+                        return ToolCallDecision.deny(call.key(), BLOCKED_BY_POLICY_MESSAGE);
+                    }
+                    return ToolCallDecision.allow(call.key());
+                })
+                .toList());
+    }
+
+    /**
+     * The owner's decision on one call.
+     *
+     * @param calls     the calls it decided: the one, and with a lasting decision the other calls of
+     *                  its tool that waited in the same reply
+     * @param decisions the decisions to resume the turn with, once no call waits any more; null
+     *                  while others still wait
+     */
+    record Decision(List<PendingToolCall> calls, ToolCallDecisions decisions) {
+
+        boolean resumes() {
+            return decisions != null;
+        }
+    }
+
+    /** A question a session is parked on, by its event id. */
+    private record Asked(String questionId, ToolConfirmationQuestion question) {
+
+        List<ToolConfirmationQuestion.ToolCall> waiting() {
+            return question.toolCalls().stream().filter(ToolConfirmationQuestion.ToolCall::awaitingDecision).toList();
+        }
+    }
+
+    /**
+     * The owner's decisions on the calls of one question so far.
+     *
+     * @param resuming whether every waiting call is decided and the turn resumes
+     */
+    private record Decided(String questionId, Map<String, ToolApprovalOutcome> outcomes, boolean resuming) {
+
+        Decided with(Map<String, ToolApprovalOutcome> decidedNow, int waiting) {
+            Map<String, ToolApprovalOutcome> more = new LinkedHashMap<>(outcomes);
+            more.putAll(decidedNow);
+            return new Decided(questionId, Map.copyOf(more), more.size() == waiting);
+        }
+    }
+}

@@ -10,6 +10,9 @@ import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.agent.SessionChannel;
 import ai.javaclaw.agent.SessionKind;
 import ai.javaclaw.agent.SessionTitles;
+import ai.javaclaw.agent.PendingToolCall;
+import ai.javaclaw.agent.ToolApprovals;
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.channels.Channel;
 import ai.javaclaw.channels.ChannelMessageReceivedEvent;
 import ai.javaclaw.channels.ChannelRegistry;
@@ -35,6 +38,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * GUI channel for the web chat interface, in any number of browser tabs.
@@ -68,18 +75,21 @@ public class ChatChannel implements Channel {
     private final ChatSessions chatSessions;
     private final ChatCommands chatCommands;
     private final ChatHistory chatHistory;
+    private final ToolApprovals toolApprovals;
     private final ObjectMapper objectMapper;
     private final ConcurrentLinkedQueue<String> pendingMessages = new ConcurrentLinkedQueue<>();
     /** Every open tab, by its WebSocket session's id. */
     private final Map<String, Tab> tabs = new ConcurrentHashMap<>();
 
     public ChatChannel(Agent agent, ChannelRegistry channelRegistry, ChatSessions chatSessions,
-                       ChatCommands chatCommands, ChatHistory chatHistory, ObjectMapper objectMapper) {
+                       ChatCommands chatCommands, ChatHistory chatHistory, ToolApprovals toolApprovals,
+                       ObjectMapper objectMapper) {
         this.agent = agent;
         this.channelRegistry = channelRegistry;
         this.chatSessions = chatSessions;
         this.chatCommands = chatCommands;
         this.chatHistory = chatHistory;
+        this.toolApprovals = toolApprovals;
         this.objectMapper = objectMapper;
         channelRegistry.registerChannel(this);
         log.info("Started Web Chat channel");
@@ -186,7 +196,10 @@ public class ChatChannel implements Channel {
      */
     public void showWebSession(WebSocketSession socket, String sessionId, String... notices) throws IOException {
         ChatSessions.Summary session = chatSessions.summary(WEB, sessionId);
-        List<String> bubbles = new ArrayList<>(notices.length == 0 ? loadHistoryAsHtml(sessionId) : history(sessionId));
+        // A parked session shows the calls it waits on with their Allow and Deny buttons again
+        Map<String, PendingToolCall> pending = toolApprovals.pending(sessionId).stream()
+                .collect(Collectors.toMap(PendingToolCall::key, Function.identity()));
+        List<String> bubbles = new ArrayList<>(notices.length == 0 ? loadHistoryAsHtml(sessionId, pending) : history(sessionId, pending));
         for (String notice : notices) {
             bubbles.add(ChatHtml.agentBubble(notice, Instant.now()));
         }
@@ -303,18 +316,22 @@ public class ChatChannel implements Channel {
      * Returns a single welcome bubble if the session has no messages yet.
      */
     public List<String> loadHistoryAsHtml(String sessionId) {
-        List<String> bubbles = history(sessionId);
+        return loadHistoryAsHtml(sessionId, Map.of());
+    }
+
+    private List<String> loadHistoryAsHtml(String sessionId, Map<String, PendingToolCall> pending) {
+        List<String> bubbles = history(sessionId, pending);
         return bubbles.isEmpty() ? List.of(ChatHtml.agentBubble(WELCOME, null)) : bubbles;
     }
 
-    private List<String> history(String sessionId) {
+    private List<String> history(String sessionId, Map<String, PendingToolCall> pending) {
         List<String> bubbles = new ArrayList<>();
         for (ChatHistory.Turn turn : chatHistory.turns(sessionId)) {
             if (turn.question() != null) {
                 bubbles.add(ChatHtml.userBubble(turn.question(), turn.askedAt()));
             }
             if (turn.hasAnswer()) {
-                bubbles.add(ChatHtml.agentBubble(turn.answer(), toolsJson(turn.toolCalls()), turn.answeredAt()));
+                bubbles.add(ChatHtml.agentBubble(turn.answer(), toolsJson(turn.toolCalls(), pending), turn.answeredAt()));
             }
         }
         return bubbles;
@@ -327,14 +344,25 @@ public class ChatChannel implements Channel {
      * {@code toolResult} frame, plus the times of the call and the result. A call without a result
      * has neither {@code output} nor {@code resultAt}. An output longer than
      * {@value #MAX_HISTORY_TOOL_OUTPUT} characters is cut to that length and marked
-     * {@code "truncated": true}. {@code null} for no calls.
+     * {@code "truncated": true}. A call the session waits on has {@code "awaiting": true}, or, once
+     * decided while others still wait, the decision as {@code "decided"}. {@code null} for no calls.
      */
-    private String toolsJson(List<ChatHistory.ToolCall> toolCalls) {
+    private String toolsJson(List<ChatHistory.ToolCall> toolCalls, Map<String, PendingToolCall> pending) {
         if (toolCalls.isEmpty()) return null;
         List<Map<String, Object>> tools = new ArrayList<>();
         for (ChatHistory.ToolCall call : toolCalls) {
             Map<String, Object> tool = toolData(call.id(), call.name(), "input", call.arguments());
             tool.put("calledAt", call.calledAt().toString());
+            PendingToolCall waiting = call.id() == null ? null : pending.get(call.id());
+            if (waiting != null && call.resultAt() == null) {
+                if (waiting.awaitsDecision()) {
+                    tool.put("awaiting", true);
+                    // Only the web conversation's sessions are shown with their waiting calls
+                    tool.put("canGrant", true);
+                } else {
+                    tool.put("decided", waiting.decided().value());
+                }
+            }
             if (call.resultAt() != null) {
                 String output = call.result() == null ? "" : call.result();
                 if (output.length() > MAX_HISTORY_TOOL_OUTPUT) {
@@ -355,7 +383,8 @@ public class ChatChannel implements Channel {
     /**
      * Handles a chat message sent from a tab: it goes to the web chat session that tab shows, not
      * necessarily the active one. The response is streamed as JSON frames
-     * ({@code chunk}/{@code toolCall}/{@code toolResult}/{@code done}/{@code error}), each with the
+     * ({@code chunk}/{@code toolCall}/{@code toolResult}/{@code approval}/{@code decided}/{@code done}/
+     * {@code error}), each with the
      * session id and the time it was sent, to the tabs showing that session; the page shows the
      * first frame's time as the time of the answer.
      *
@@ -367,16 +396,72 @@ public class ChatChannel implements Channel {
         }
         channelRegistry.publishMessageReceivedEvent(new ChannelMessageReceivedEvent(getName(), message));
 
-        agent.respondTo(AgentRequest.chat(WEB, sessionId, SessionChannel.WEB, message), event -> sendFrame(sessionId, switch (event) {
+        // The web chat can ask the owner: a tool call waits for their decision, which may be a lasting one
+        agent.respondTo(AgentRequest.chat(WEB, sessionId, SessionChannel.WEB, message).askingTheOwnerForGrants(), frames(sessionId));
+    }
+
+    /**
+     * The owner's decision on a tool call a web chat session waits on, sent from a tab. Every tab
+     * showing the session shows the outcome; once no call waits any more, the answer goes on and is
+     * streamed to them like any other.
+     *
+     * The web chat offers "Always allow" and "Always deny" too.
+     *
+     * @throws IllegalArgumentException if the session is not one of the web conversation's, does
+     *                                  not wait on that call, or the call was decided already
+     */
+    public void decide(String sessionId, String toolCallKey, ToolDecision decision) {
+        Consumer<AgentEvent> frames = frames(sessionId);
+        AtomicBoolean typing = new AtomicBoolean();
+        agent.decide(WEB, sessionId, toolCallKey, decision, true, event -> {
+            frames.accept(event);
+            if (event instanceof AgentEvent.Decided decided && decided.resumes() && typing.compareAndSet(false, true)) {
+                sendHtmlTo(sessionId, Htmx.oobReplace("typing-indicator", ChatHtml.typingDots()));
+            }
+        });
+    }
+
+    /** Sends the agent's events as stream frames to the tabs showing the session. */
+    private Consumer<AgentEvent> frames(String sessionId) {
+        return event -> sendFrame(sessionId, switch (event) {
             case AgentEvent.Token t -> frame(StreamFrameType.CHUNK, sessionId, t.text());
             case AgentEvent.ToolCall c -> frame(StreamFrameType.TOOL_CALL, sessionId,
                     toolData(c.id(), c.name(), "input", c.input()));
             case AgentEvent.ToolResult r -> frame(StreamFrameType.TOOL_RESULT, sessionId,
                     toolData(r.id(), r.name(), "output", r.output()));
+            case AgentEvent.AwaitingApproval a -> frame(StreamFrameType.APPROVAL, sessionId, a.calls().stream()
+                    .map(call -> pendingData(call, a.canGrant()))
+                    .toList());
+            case AgentEvent.Decided d -> frame(StreamFrameType.DECIDED, sessionId, decidedData(d));
             case AgentEvent.Done ignored -> frame(StreamFrameType.DONE, sessionId, null);
             case AgentEvent.Failed f -> frame(StreamFrameType.ERROR, sessionId,
                     f.message() == null ? "Unknown error" : f.message());
-        }));
+        });
+    }
+
+    /**
+     * A waiting call as an {@code approval} frame lists it: as a live {@code toolCall}, plus its
+     * state, and whether "Always allow" and "Always deny" are offered.
+     */
+    private static Map<String, Object> pendingData(PendingToolCall call, boolean canGrant) {
+        Map<String, Object> data = toolData(call.key(), call.name(), "input", call.arguments());
+        if (call.awaitsDecision()) {
+            data.put("awaiting", true);
+            if (canGrant) {
+                data.put("canGrant", true);
+            }
+        } else {
+            data.put("decided", call.decided().value());
+        }
+        return data;
+    }
+
+    private static Map<String, Object> decidedData(AgentEvent.Decided decided) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("id", decided.key());
+        data.put("name", decided.name());
+        data.put("outcome", decided.outcome().value());
+        return data;
     }
 
     /** Reports a turn that failed before it could stream, to the tabs showing its session. */

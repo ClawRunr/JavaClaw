@@ -3,6 +3,8 @@ package ai.javaclaw.chat.ws;
 import ai.javaclaw.agent.Agent;
 import ai.javaclaw.agent.AgentEvent;
 import ai.javaclaw.agent.AgentRequest;
+import ai.javaclaw.agent.ToolDecision;
+import ai.javaclaw.agent.ConversationKey;
 import ai.javaclaw.channels.ChannelRegistry;
 import ai.javaclaw.chat.ChatChannel;
 import ai.javaclaw.chat.InMemoryChatSessions;
@@ -148,6 +150,11 @@ class ChatStreamingIntegrationTest {
                 @Override
                 public <T> T prompt(AgentRequest request, Class<T> result) {
                     return null;
+                }
+
+                @Override
+                public void decide(ConversationKey conversation, String sessionId, String toolCallKey, ToolDecision decision,
+                                   boolean canGrant, Consumer<AgentEvent> events) {
                 }
             };
         }

@@ -1,5 +1,6 @@
 package ai.javaclaw.chat.ws;
 
+import ai.javaclaw.agent.ToolDecision;
 import ai.javaclaw.chat.ChatChannel;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -15,6 +16,7 @@ import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -133,6 +135,45 @@ class ChatWebSocketHandlerTest {
         var inOrder = inOrder(chatChannel);
         inOrder.verify(chatChannel).open(tab);
         inOrder.verify(chatChannel).close(tab);
+    }
+
+    @Test
+    void aToolDecisionIsMadeOffTheSocketThread() throws Exception {
+        when(chatChannel.isWebSession("s1")).thenReturn(true);
+
+        handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-1", "decision", "allow"));
+        handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-2", "decision", "deny"));
+        verify(chatChannel, never()).decide(anyString(), anyString(), any(ToolDecision.class));
+
+        answers.forEach(Runnable::run);
+
+        verify(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW);
+        verify(chatChannel).decide("s1", "call-2", ToolDecision.DENY);
+    }
+
+    @Test
+    void aToolDecisionForAnotherConversationsSessionOrWithoutAClearAnswerIsRefused() throws Exception {
+        when(chatChannel.isWebSession("s1")).thenReturn(true);
+
+        handle(Map.of("type", "toolDecision", "sessionId", "telegram-session", "key", "call-1", "decision", "allow"));
+        handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-1", "decision", "maybe"));
+        handle(Map.of("type", "toolDecision", "sessionId", "s1", "decision", "allow"));
+        answers.forEach(Runnable::run);
+
+        assertThat(answers).isEmpty();
+        verify(chatChannel, never()).decide(anyString(), anyString(), any(ToolDecision.class));
+    }
+
+    @Test
+    void aToolDecisionOnACallThatIsNotPendingIsRefusedWithoutAnErrorFrame() throws Exception {
+        when(chatChannel.isWebSession("s1")).thenReturn(true);
+        doThrow(new IllegalArgumentException("Session s1 is not waiting for a decision on tool call call-1"))
+                .when(chatChannel).decide("s1", "call-1", ToolDecision.ALLOW);
+
+        handle(Map.of("type", "toolDecision", "sessionId", "s1", "key", "call-1", "decision", "allow"));
+        answers.forEach(Runnable::run);
+
+        verify(chatChannel, never()).failed(anyString(), anyString());
     }
 
     private void handle(Map<String, Object> frame) throws Exception {
