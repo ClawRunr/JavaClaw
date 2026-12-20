@@ -16,6 +16,10 @@ spring:
       image: unknown
       moderation: unknown
 
+server:
+  # Only this machine can reach the web chat; there is no login yet.
+  address: 127.0.0.1
+
 management:
   endpoint:
     restart:

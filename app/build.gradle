@@ -85,6 +85,10 @@ jib {
         image = 'jobrunr.io/javaclaw'
         tags = ['latest']
     }
+    container {
+        // Listen on all interfaces inside the container, or the published port can't reach the app.
+        environment = [SERVER_ADDRESS: '0.0.0.0']
+    }
     extraDirectories {
         paths {
             path {

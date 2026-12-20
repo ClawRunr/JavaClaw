@@ -12,7 +12,7 @@ This project represents a Java version of OpenClaw. OpenClaw is an open-source, 
 
 ## Technology Stack
 - **Java 25**, Spring Boot 4.0.3, Spring Modulith 2.0.3
-- **Job Scheduling:** JobRunr 8.5.0 — background jobs, dashboard on `:8081`
+- **Job Scheduling:** JobRunr 8.6.1 — background jobs, dashboard on `:8081`
 - **LLM Integration:** Spring AI 2.0.0-SNAPSHOT (OpenAI, Anthropic, Ollama)
 - **MCP:** Spring AI MCP Client (Model Context Protocol)
 - **Agent Framework:** Spring AI Agent Utils (Anthropic agent framework)

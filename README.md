@@ -63,10 +63,13 @@ JavaClaw/
 You can also build a docker image and use it as follows (from the cloned repo):
 ```bash
 ./gradlew app:jibDockerBuild
-docker run -it -p 8080:8080 -p:8081:8081 -v "$(pwd)/workspace:/workspace" jobrunr.io/javaclaw
+docker run -it -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v "$(pwd)/workspace:/workspace" jobrunr.io/javaclaw
 ```
 
 Then open [http://localhost:8080/onboarding](http://localhost:8080/onboarding) to complete the guided onboarding.
+
+The web chat listens on 127.0.0.1 only; set `SERVER_ADDRESS` (e.g. `SERVER_ADDRESS=0.0.0.0`) to listen on another address, but note there is no login yet.
+The JobRunr dashboard (8081) listens on all network interfaces (JobRunr cannot bind it to one address yet), so on a shared network set `jobrunr.dashboard.username` and `jobrunr.dashboard.password`.
 
 ### Onboarding
 
