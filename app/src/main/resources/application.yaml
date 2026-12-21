@@ -11,7 +11,6 @@ spring:
       chat: unknown
       audio.speech: unknown
       audio.transcription: unknown
-      # JavaClaw builds the decision model itself, from agent.llm.decision. Keep this unknown.
       decision: unknown
       embedding: unknown
       image: unknown

@@ -10,14 +10,16 @@ import org.springframework.test.context.DynamicPropertySource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** The application with {@code agent.llm.decision} configured; nothing needs to answer it. */
-@SpringBootTest(properties = "agent.llm.decision.provider=ollama")
+@SpringBootTest(properties = {
+        "agent.llm.decision.provider=ollama",
+        "spring.datasource.url=jdbc:h2:mem:javaclaw-decision-model-test",
+        "jobrunr.dashboard.enabled=false"
+})
 class DecisionModelApplicationTests {
 
     @DynamicPropertySource
-    static void isolate(DynamicPropertyRegistry registry) {
+    static void workspace(DynamicPropertyRegistry registry) {
         registry.add("agent.workspace", () -> JavaClawApplicationTests.WORKSPACE.toUri().toString());
-        registry.add("spring.datasource.url", () -> "jdbc:h2:mem:javaclaw-decision-model-test");
-        registry.add("jobrunr.dashboard.enabled", () -> "false");
     }
 
     @Autowired
