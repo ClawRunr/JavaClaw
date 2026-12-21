@@ -27,6 +27,7 @@ public class DiscordChannel extends ListenerAdapter implements Channel {
 
     private static final Logger log = LoggerFactory.getLogger(DiscordChannel.class);
 
+    private final String token;
     private final String allowedUserId;
     private final Agent agent;
     private final ChatCommands chatCommands;
@@ -37,14 +38,26 @@ public class DiscordChannel extends ListenerAdapter implements Channel {
     /** Approval requests go out as Discord Markdown with its formatting escaped, within Discord's limit. */
     private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.markdown(2000);
 
-    public DiscordChannel(String allowedUserId, Agent agent, ChatCommands chatCommands, ChannelApprovals channelApprovals,
+    public DiscordChannel(String token, String allowedUserId, Agent agent, ChatCommands chatCommands, ChannelApprovals channelApprovals,
                           ChannelRegistry channelRegistry) {
+        this.token = token;
         this.allowedUserId = normalizeUserId(allowedUserId);
         this.agent = agent;
         this.chatCommands = chatCommands;
         this.channelApprovals = channelApprovals;
         this.channelRegistry = channelRegistry;
-        channelRegistry.registerChannel(this);
+        if (isConfigured()) {
+            channelRegistry.registerChannel(this);
+        }
+    }
+
+    /**
+     * Whether the bot token and the allowed user are set. Without them the channel stays idle: it is not
+     * registered and does not log in. Decided at runtime, so a native image built without them can still
+     * use Discord.
+     */
+    public boolean isConfigured() {
+        return token != null && !token.isBlank() && allowedUserId != null && !allowedUserId.isBlank();
     }
 
     @Override
