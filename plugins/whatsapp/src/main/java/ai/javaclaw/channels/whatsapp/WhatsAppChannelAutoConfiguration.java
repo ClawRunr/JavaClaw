@@ -8,7 +8,6 @@ import ai.javaclaw.cli.CliRunner;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -28,11 +27,15 @@ public class WhatsAppChannelAutoConfiguration {
         return new WhatsApp(properties.getAllowedChatJid(), cliRunner, webhookUrl);
     }
 
+    /**
+     * Always created; it stays idle unless {@code agent.channels.whatsapp.enabled} is {@code true}, compared
+     * like {@code @ConditionalOnProperty(havingValue = "true")} did (see {@link WhatsAppChannel#isConfigured()}).
+     */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "agent.channels.whatsapp", name = "enabled", havingValue = "true")
-    public WhatsAppChannel whatsAppChannel(WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent,
+    public WhatsAppChannel whatsAppChannel(@Value("${agent.channels.whatsapp.enabled:false}") String enabled,
+                                           WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent,
                                            ChatCommands chatCommands, ChannelApprovals channelApprovals) {
-        return new WhatsAppChannel(whatsApp, channelRegistry, agent, chatCommands, channelApprovals);
+        return new WhatsAppChannel("true".equalsIgnoreCase(enabled), whatsApp, channelRegistry, agent, chatCommands, channelApprovals);
     }
 }

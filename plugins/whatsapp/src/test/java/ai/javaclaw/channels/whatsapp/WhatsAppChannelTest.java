@@ -48,8 +48,20 @@ class WhatsAppChannelTest {
 
     @BeforeEach
     void setUp() {
-        channel = new WhatsAppChannel(whatsApp, channelRegistry, agent, new ChatCommands(chatSessions),
+        channel = new WhatsAppChannel(true, whatsApp, channelRegistry, agent, new ChatCommands(chatSessions),
                 new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)));
+    }
+
+    @Test
+    void anIdleChannelNeitherStartsWacliNorRegisters() {
+        WhatsAppChannel idle = new WhatsAppChannel(false, whatsApp, channelRegistry, agent, new ChatCommands(chatSessions),
+                new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)));
+
+        idle.start();
+        idle.stop();
+
+        assertThat(idle.isConfigured()).isFalse();
+        verifyNoInteractions(whatsApp, channelRegistry);
     }
 
     @Test
