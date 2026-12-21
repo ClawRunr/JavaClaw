@@ -40,6 +40,26 @@ class WacliWebhookPayloadTest {
     }
 
     @Test
+    void bindsAReaction() {
+        String json = """
+                {
+                  "Chat": "1234567890@s.whatsapp.net",
+                  "ID": "3EB0ABCDEF",
+                  "SenderJID": "1234567890@s.whatsapp.net",
+                  "FromMe": true,
+                  "Text": "",
+                  "ReactionToID": "3EB0123456",
+                  "ReactionEmoji": "👍"
+                }
+                """;
+
+        WacliWebhookPayload payload = mapper.readValue(json, WacliWebhookPayload.class);
+
+        assertThat(payload.reactionToId()).isEqualTo("3EB0123456");
+        assertThat(payload.reactionEmoji()).isEqualTo("👍");
+    }
+
+    @Test
     void bindsFromMeTrue() throws Exception {
         String json = "{\"Chat\":\"1@s.whatsapp.net\",\"FromMe\":true,\"Text\":\"mine\"}";
 

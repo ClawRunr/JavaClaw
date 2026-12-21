@@ -13,5 +13,13 @@ public record WacliWebhookPayload(
         @JsonProperty("FromMe") boolean fromMe,
         @JsonProperty("Text") String text,
         @JsonProperty("PushName") String pushName,
-        @JsonProperty("Timestamp") String timestamp) {
+        @JsonProperty("Timestamp") String timestamp,
+        @JsonProperty("ReactionToID") String reactionToId,
+        @JsonProperty("ReactionEmoji") String reactionEmoji) {
+
+    /** A message that is not a reaction. */
+    public WacliWebhookPayload(String chat, String id, String senderJid, boolean fromMe, String text, String pushName,
+                               String timestamp) {
+        this(chat, id, senderJid, fromMe, text, pushName, timestamp, null, null);
+    }
 }
