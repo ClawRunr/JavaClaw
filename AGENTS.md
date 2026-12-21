@@ -123,6 +123,8 @@ User/Agent → TaskManager.create()
 
 **Claude subscription (`claude-code`)** is a port of the Hermes "Claude Subscription DirectSDK" provider. JavaClaw never reads or sends the Claude Code credential: `ClaudeCodeChatModel` starts a fresh `claude -p` process per model call (stream-json in/out, native tools/skills/settings/memory/compaction off, `--max-turns 1`), replays the conversation as stream-json frames and returns the one assistant turn, so JavaClaw's own `ToolCallingAdvisor` keeps the agent loop. A request-scoped loopback `AdmissionRelay` (Claude Code's `ANTHROPIC_BASE_URL`) forwards only the first Messages request upstream, applies prompt-cache hygiene (`RelayPayloads`) and also serves an inert MCP endpoint that advertises JavaClaw's tools to the CLI while refusing to run them. Claude Code's own assistant messages (signed thinking included) ride along in assistant-message metadata so unchanged turns replay byte for byte. Requirements: `claude` installed (`JAVACLAW_CLAUDE_COMMAND` overrides the lookup) and logged in (`claude auth login`, or `JAVACLAW_CLAUDE_CONFIG_DIR` for a separate config dir). `ANTHROPIC_API_KEY`/`ANTHROPIC_BASE_URL`/Bedrock/Vertex overrides in JavaClaw's environment are refused rather than silently billing an API key, and a custom base URL is rejected. `AgentOnboardingProvider.readinessProblem()` lets onboarding check `claude auth status` before saving.
 
+**Decision model (optional)** answers typed yes/no, choice and score questions with probabilities, through Spring AI's `DecisionModel`. It is configured in `agent.llm.decision`, built by a `DecisionModelFactory` in a provider module, and handed out by `ConfiguredDecisionModel.get()` (`Optional`). An unusable block logs a warning and leaves it empty; features must then behave as when the answer is unclear. The only provider so far is `ollama`, for a pulled model with Ollama's `decision` capability (default `d1-omni:600m`). `spring.ai.model.decision` stays `unknown`, so Spring AI auto-configures none.
+
 ---
 
 ## Channel Architecture
@@ -148,6 +150,7 @@ Incoming message → ChannelMessageReceivedEvent (channel name, message text)
   - `agent.onboarding.completed` — set to `true` after onboarding
   - `agent.workspace` — path to workspace root (`file:./workspace/`)
   - `agent.llm.providers.<name>.*` — `provider`, `base-url`, `api-key`, `model` per named provider (the `default` entry drives the main agent)
+  - `agent.llm.decision.*` — `provider` (`ollama`), `base-url`, `model` of the optional decision model
   - `jobrunr.background-job-server.worker-count: 1`
   - `jobrunr.dashboard.port: 8081`
 
@@ -217,8 +220,9 @@ Templates live under `templates/onboarding/`, with plugin steps contributed from
 
 ## Tests
 
-- `base/src/test/` — `TaskManagerTest`, `TaskHandlerTest`, `FileSystemTaskRepositoryTest`: task lifecycle + file persistence; `DefaultChatClientRegistryTest` and `SubagentStoreTest`: model registry + subagent storage; `ConfigurationManagerTest`: YAML path updates; `ToolApprovalTest`, `ToolApprovalSettingsTest`, `ToolGrantsTest`, `ChannelApprovalsTest`, `SubagentToolApprovalTest` and `SessionStoreConfigurationTest` (restart while parked): tool approval on the real advisors, wired as in the test fixture `ApprovingAgents`.
+- `base/src/test/` — `TaskManagerTest`, `TaskHandlerTest`, `FileSystemTaskRepositoryTest`: task lifecycle + file persistence; `DefaultChatClientRegistryTest` and `SubagentStoreTest`: model registry + subagent storage; `ConfigurationManagerTest`: YAML path updates; `ConfiguredDecisionModelTest`: decision model configuration; `ToolApprovalTest`, `ToolApprovalSettingsTest`, `ToolGrantsTest`, `ChannelApprovalsTest`, `SubagentToolApprovalTest` and `SessionStoreConfigurationTest` (restart while parked): tool approval on the real advisors, wired as in the test fixture `ApprovingAgents`.
 - `plugins/discord/src/test/` — `DiscordChannelTest`, `DiscordOnboardingProviderTest`: authorized Discord flow + onboarding config handling.
 - `plugins/telegram/src/test/` — `TelegramChannelTest`: unauthorized user rejection, authorized message flow (mocked).
+- `providers/ollama/src/test/` — `OllamaDecisionModelFactoryTest`: requests against a loopback stub; `OllamaDecisionModelLiveTest`: one real decision (skipped without a local Ollama and `d1-omni:600m`).
 - `providers/claude-code/src/test/` — `ClaudeCodeChatModelIntegrationTest`: the real `claude` CLI against a fake loopback upstream (no credentials or inference; skipped without `claude`); `RelayPayloadsTest`: cache-hygiene transforms ported from the Hermes admission tests; `ClaudeCodeRequestTest`, `SseCaptureTest`, `ClaudeCodeCliTest`, `ClaudeCodeModelsTest`.
 - `app/src/test/` — `OnboardingControllerTest`: session-based workflow; `AgentPageControllerTest`: agents page fragment + validation behavior; `JavaClawApplicationTests`: full Spring context load with Testcontainers; `ToolApprovalBrowserTest`: Allow/Deny, Always allow/deny, reload and tabs in headless Chromium; `ToolPermissionsViewBrowserTest`: the Vaadin Tool permissions page in headless Chromium.
