@@ -150,7 +150,7 @@ public class MainChatClientProvider {
         if (subagentTaskTool != null) {
             tools.add(subagentTaskTool);
         }
-        autoDiscoveredTools.forEach(tool -> tools.addAll(List.of(ToolCallbacks.from(tool.tool()))));
+        autoDiscoveredTools.forEach(plugin -> plugin.tool().ifPresent(tool -> tools.addAll(List.of(ToolCallbacks.from(tool)))));
         return tools;
     }
 
