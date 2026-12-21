@@ -2,6 +2,7 @@ package ai.javaclaw.channels.whatsapp;
 
 import ai.javaclaw.cli.CliRunner;
 import ai.javaclaw.cli.CliRunner.CliResult;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
@@ -121,7 +122,12 @@ public class WhatsApp {
             return;
         }
 
-        CliResult result = runWacli("send", "text", "--to", chatJid, "--message", message, "--json");
+        List<String> arguments = new ArrayList<>(List.of("send", "text", "--to", chatJid, "--message", message, "--json"));
+        if (isOurOwnAccount()) {
+            // wacli refuses to send to the linked account unless told to, which is what "Message Yourself" needs
+            arguments.add("--allow-self");
+        }
+        CliResult result = runWacli(arguments.toArray(String[]::new));
         if (!result.isSuccess()) {
             LOGGER.error("'wacli send' exited with code {}: {}", result.exitCode(), result.stderr().strip());
             return;
@@ -159,7 +165,8 @@ public class WhatsApp {
         if (payload == null || payload.text() == null || payload.text().isBlank()) {
             return;
         }
-        if (!isOurChat(payload.senderJid())) {
+        // Both, as you are the sender of what you type in any chat, and a group member is in the chat without being us
+        if (!isOurChat(payload.chat()) || !isOurChat(payload.senderJid())) {
             LOGGER.warn("Ignoring WhatsApp message from chat '{}', we only answer in '{}'", payload.chat(), chatJid);
             return;
         }
@@ -174,11 +181,33 @@ public class WhatsApp {
         }
     }
 
-    private boolean isOurChat(String incomingSenderJid) {
-        if (chatJid == null || chatJid.isBlank() || incomingSenderJid == null) {
+    private boolean isOurChat(String jid) {
+        if (chatJid == null || chatJid.isBlank() || jid == null) {
             return false;
         }
-        return chatJid.trim().equalsIgnoreCase(incomingSenderJid.trim());
+        return chatJid.trim().equalsIgnoreCase(jid.trim());
+    }
+
+    /** @return {@code true} if the chat we talk in belongs to the account wacli is paired with */
+    private boolean isOurOwnAccount() {
+        CliResult result = runWacli("auth", "status", "--json");
+        return result.isSuccess() && isOurChat(linkedJid(result.stdout()));
+    }
+
+    /** Reads the paired account's JID out of the JSON that {@code wacli auth status --json} prints. */
+    private static String linkedJid(String statusOutput) {
+        try {
+            AuthStatusResponse response = JSON_MAPPER.readValue(statusOutput, AuthStatusResponse.class);
+            return response.data() == null ? null : response.data().linkedJid();
+        } catch (RuntimeException e) {
+            LOGGER.debug("No linked account in the output of 'wacli auth status'", e);
+            return null;
+        }
+    }
+
+    private record AuthStatusResponse(Data data) {
+        private record Data(@JsonProperty("linked_jid") String linkedJid) {
+        }
     }
 
     private void rememberSentMessage(String messageId) {
