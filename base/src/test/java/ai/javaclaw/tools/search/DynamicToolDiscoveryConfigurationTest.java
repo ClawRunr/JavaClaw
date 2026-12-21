@@ -70,12 +70,13 @@ class DynamicToolDiscoveryConfigurationTest {
     }
 
     @Test
-    void whenDisabled_doesNotRegisterToolIndexOrAdvisor() {
+    void whenDisabled_stillDefinesToolIndexAndAdvisor() {
+        // A native image decides when it is built which beans exist; the main agent uses them only when on
         contextRunner
                 .withPropertyValues("javaclaw.tools.dynamic-discovery.enabled=false")
                 .run(context -> {
-                    assertThat(context).doesNotHaveBean(ToolIndex.class);
-                    assertThat(context).doesNotHaveBean(ToolSearchToolCallingAdvisor.class);
+                    assertThat(context).hasSingleBean(ToolIndex.class);
+                    assertThat(context).hasSingleBean(ToolSearchToolCallingAdvisor.class);
                 });
     }
 
