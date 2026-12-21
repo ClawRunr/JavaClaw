@@ -60,6 +60,7 @@ public class MainChatClientProvider {
     private final SessionService sessionService;
     private final ToolCallingManager toolCallingManager;
     private final ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider;
+    private final boolean toolSearchEnabled;
     private final SyncMcpToolCallbackProvider mcpToolProvider;
     private final TaskManager taskManager;
     private final ConfigurationManager configurationManager;
@@ -74,6 +75,8 @@ public class MainChatClientProvider {
                                   SessionService sessionService,
                                   ToolCallingManager toolCallingManager,
                                   ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider,
+                                  // Compared like @ConditionalOnProperty(havingValue = "true", matchIfMissing = true) did
+                                  @Value("${javaclaw.tools.dynamic-discovery.enabled:true}") String toolSearchEnabled,
                                   SyncMcpToolCallbackProvider mcpToolProvider,
                                   TaskManager taskManager,
                                   ConfigurationManager configurationManager,
@@ -85,6 +88,7 @@ public class MainChatClientProvider {
         this.sessionService = sessionService;
         this.toolCallingManager = toolCallingManager;
         this.toolSearchAdvisorProvider = toolSearchAdvisorProvider;
+        this.toolSearchEnabled = "true".equalsIgnoreCase(toolSearchEnabled);
         this.mcpToolProvider = mcpToolProvider;
         this.taskManager = taskManager;
         this.configurationManager = configurationManager;
@@ -106,12 +110,11 @@ public class MainChatClientProvider {
 
             String agentPrompt = readSystemPrompt();
             // One manager for the tool loop and for the allowed calls of a resumed turn, so they run alike
-            ToolCallingAdvisor toolCallAdvisor = toolSearchAdvisorProvider.getIfAvailable();
-            if (toolCallAdvisor == null) {
-                toolCallAdvisor = ToolCallingAdvisor.builder()
-                        .toolCallingManager(toolCallingManager)
-                        .build();
-            }
+            ToolCallingAdvisor toolCallAdvisor = toolSearchEnabled
+                    ? toolSearchAdvisorProvider.getObject()
+                    : ToolCallingAdvisor.builder()
+                            .toolCallingManager(toolCallingManager)
+                            .build();
 
             List<ToolCallback> tools = tools();
 
