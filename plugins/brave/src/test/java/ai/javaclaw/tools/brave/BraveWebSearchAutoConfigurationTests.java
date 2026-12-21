@@ -1,39 +1,38 @@
 package ai.javaclaw.tools.brave;
 
 import ai.javaclaw.tools.AutoDiscoveredTool;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.junit.jupiter.MockitoExtension;
+import org.springaicommunity.agent.tools.BraveWebSearchTool;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
-@ExtendWith(MockitoExtension.class)
 class BraveWebSearchAutoConfigurationTests {
 
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(BraveWebSearchAutoConfiguration.class));
+
     @Test
-    void braveBeanIsCreatedWhenApiKeyPropertyIsSet() {
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(BraveWebSearchAutoConfiguration.class))
+    void braveToolIsOfferedWhenApiKeyIsSet() {
+        contextRunner
                 .withPropertyValues("agent.browser.brave.api-key=test-key")
-                .run(context -> {
-                    assertThat(context).hasSingleBean(AutoDiscoveredTool.class);
-                    Map<String, AutoDiscoveredTool> autoDiscoveredTools = context.getBeansOfType(AutoDiscoveredTool.class);
-                    Assertions.assertThat(autoDiscoveredTools)
-                            .hasSize(1)
-                            .containsKey("autoDiscoveredBraveWebSearchTool");
-                });
+                .run(context -> assertThat(context.getBean("autoDiscoveredBraveWebSearchTool", AutoDiscoveredTool.class).tool())
+                        .containsInstanceOf(BraveWebSearchTool.class));
     }
 
     @Test
-    void braveBeanIsAbsentWhenApiKeyPropertyIsMissing() {
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(BraveWebSearchAutoConfiguration.class))
-                .run(context -> assertThat(context).doesNotHaveBean(AutoDiscoveredTool.class));
+    void braveToolIsNotOfferedWhenApiKeyIsMissing() {
+        contextRunner
+                .run(context -> assertThat(context.getBean("autoDiscoveredBraveWebSearchTool", AutoDiscoveredTool.class).tool())
+                        .isEmpty());
+    }
+
+    @Test
+    void braveToolIsNotOfferedWhenApiKeyIsBlank() {
+        contextRunner
+                .withPropertyValues("agent.browser.brave.api-key=")
+                .run(context -> assertThat(context.getBean("autoDiscoveredBraveWebSearchTool", AutoDiscoveredTool.class).tool())
+                        .isEmpty());
     }
 }
-

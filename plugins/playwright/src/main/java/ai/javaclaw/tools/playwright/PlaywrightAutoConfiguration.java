@@ -12,7 +12,7 @@ public class PlaywrightAutoConfiguration {
 
     @Bean
     public AutoDiscoveredTool<PlaywrightBrowserTool> autoDiscoveredPlaywrightBrowserTool(PlaywrightBrowserTool playwrightBrowserTool) {
-        return new AutoDiscoveredTool<>(playwrightBrowserTool);
+        return AutoDiscoveredTool.of(playwrightBrowserTool);
     }
 
     @Bean(destroyMethod = "close")
