@@ -47,8 +47,8 @@ public class WhatsApp {
     /** Returned when a wacli command could not be run at all: it is missing, or it took too long. */
     private static final CliResult COMMAND_FAILED = new CliResult(-1, "", "");
 
-    /** How many of our own message IDs to remember, so we recognise wacli's echo of our replies. */
-    private static final int REMEMBERED_SENT_IDS = 256;
+    /** How many of our own messages to remember, so we recognise wacli's echo of our replies. */
+    private static final int REMEMBERED_SENT_MESSAGES = 256;
 
     /** wacli's name for a one-to-one chat, as opposed to a group, newsletter or broadcast. */
     private static final String DIRECT_CHAT_KIND = "dm";
@@ -65,6 +65,7 @@ public class WhatsApp {
     private final WacliSync sync;
     private final List<MessageReceiver> messageReceivers = new CopyOnWriteArrayList<>();
     private final Queue<String> sentMessageIds = new ConcurrentLinkedQueue<>();
+    private final Queue<String> sentTexts = new ConcurrentLinkedQueue<>();
 
     public WhatsApp(String chatJid, CliRunner cliRunner, String webhookUrl) {
         this.chatJid = chatJid;
@@ -127,6 +128,8 @@ public class WhatsApp {
             // wacli refuses to send to the linked account unless told to, which is what "Message Yourself" needs
             arguments.add("--allow-self");
         }
+        // Before sending: a send that times out or reports no ID may still arrive, and be echoed to us
+        remember(sentTexts, message);
         CliResult result = runWacli(arguments.toArray(String[]::new));
         if (!result.isSuccess()) {
             LOGGER.error("'wacli send' exited with code {}: {}", result.exitCode(), result.stderr().strip());
@@ -170,10 +173,12 @@ public class WhatsApp {
             LOGGER.warn("Ignoring WhatsApp message from chat '{}', we only answer in '{}'", payload.chat(), chatJid);
             return;
         }
-        if (weSentThisOurselves(payload.id())) {
-            // 'wacli sync' echoes our own replies back to us. We recognise them by message ID
-            // rather than by FromMe, because that is what lets you chat with the assistant in your
-            // own "Message Yourself" chat, where what you type also arrives with FromMe=true.
+        // 'wacli sync' can echo our own replies back to us. FromMe alone does not tell them apart,
+        // as what you type in your own "Message Yourself" chat has it too, so we match the message
+        // ID, or failing that the text of one of our messages that has not been echoed yet.
+        boolean sentId = weSentThisOurselves(payload.id());
+        boolean sentText = payload.fromMe() && sentTexts.remove(payload.text());
+        if (sentId || sentText) {
             return;
         }
         for (MessageReceiver messageReceiver : messageReceivers) {
@@ -212,12 +217,17 @@ public class WhatsApp {
 
     private void rememberSentMessage(String messageId) {
         if (messageId == null) {
-            LOGGER.debug("The message we just sent has no ID, so we may end up answering its echo");
+            LOGGER.debug("The message we just sent has no ID, so only its text can give away its echo");
             return;
         }
-        sentMessageIds.add(messageId);
-        if (sentMessageIds.size() > REMEMBERED_SENT_IDS) {
-            sentMessageIds.poll();
+        remember(sentMessageIds, messageId);
+    }
+
+    /** Adds to the queue, forgetting the oldest entry once it is full. */
+    private static void remember(Queue<String> remembered, String value) {
+        remembered.add(value);
+        if (remembered.size() > REMEMBERED_SENT_MESSAGES) {
+            remembered.poll();
         }
     }
 

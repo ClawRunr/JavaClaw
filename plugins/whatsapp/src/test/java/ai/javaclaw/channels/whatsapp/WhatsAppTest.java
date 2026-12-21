@@ -200,12 +200,46 @@ class WhatsAppTest {
     }
 
     @Test
-    void cannotIgnoreTheEchoWhenWacliReportsNoMessageId() throws Exception {
+    void recognisesTheEchoByItsTextWhenWacliReportsNoMessageId() throws Exception {
         givenConnected();
         wacliReturns(new CliResult(0, "not json at all", ""));
         whatsApp.sendMessage("my reply");
 
-        whatsApp.onIncomingMessage(payload("msg-1", "my reply"));
+        whatsApp.onIncomingMessage(payload("msg-1", "my reply", CHAT_JID, true));
+
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void recognisesTheEchoOfAReplyWhoseSendFailedButStillArrived() throws Exception {
+        givenConnected();
+        wacliReturns(new CliResult(-1, "", "timed out"));
+        whatsApp.sendMessage("my reply");
+
+        whatsApp.onIncomingMessage(payload("msg-1", "my reply", CHAT_JID, true));
+
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void answersYouTypingTheSameTextOnceTheEchoHasArrived() throws Exception {
+        givenConnected();
+        wacliReturns(new CliResult(0, SEND_OUTPUT, ""));
+        whatsApp.sendMessage("yes");
+        whatsApp.onIncomingMessage(payload("msg-1", "yes", CHAT_JID, true));
+
+        whatsApp.onIncomingMessage(payload("msg-2", "yes", CHAT_JID, true));
+
+        assertThat(received).containsExactly(CHAT_JID + ": yes");
+    }
+
+    @Test
+    void answersSomebodyElseSendingBackTheTextOfAReply() throws Exception {
+        givenConnected();
+        wacliReturns(new CliResult(0, SEND_OUTPUT, ""));
+        whatsApp.sendMessage("my reply");
+
+        whatsApp.onIncomingMessage(payload("msg-2", "my reply"));
 
         assertThat(received).containsExactly(CHAT_JID + ": my reply");
     }
