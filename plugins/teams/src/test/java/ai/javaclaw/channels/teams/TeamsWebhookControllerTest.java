@@ -28,7 +28,9 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.ignoreStubs;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -58,6 +60,7 @@ class TeamsWebhookControllerTest {
         properties.setAllowedUserId(allowedUserId);
         // Most tests send "Bearer t"; lenient, because tests without a Bearer header never reach the validator
         lenient().when(jwtValidator.isValid("t", SERVICE_URL)).thenReturn(true);
+        lenient().when(channel.isConfigured()).thenReturn(true);
         return new TeamsWebhookController(properties, channelRegistry, agent, new ChatCommands(chatSessions),
                 new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)), channel, jwtValidator);
     }
@@ -67,12 +70,25 @@ class TeamsWebhookControllerTest {
     // -----------------------------------------------------------------------
 
     @Test
+    void isNotFoundWhileTheChannelIsIdle() {
+        TeamsWebhookController controller = controller(ALLOWED_USER);
+        when(channel.isConfigured()).thenReturn(false);
+
+        ResponseEntity<Void> response = controller.webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verifyNoInteractions(agent, channelRegistry, jwtValidator);
+        verifyNoMoreInteractions(ignoreStubs(channel));
+    }
+
+    @Test
     void rejectsRequestsWithoutBearerToken() {
         ResponseEntity<Void> response =
                 controller(ALLOWED_USER).webhook(null, activity("message", ALLOWED_USER, "hello", "conv-1"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        verifyNoInteractions(agent, channel, channelRegistry, jwtValidator);
+        verifyNoInteractions(agent, channelRegistry, jwtValidator);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
@@ -83,7 +99,8 @@ class TeamsWebhookControllerTest {
                 controller(ALLOWED_USER).webhook("Bearer bad-token", activity("message", ALLOWED_USER, "hello", "conv-1"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
@@ -98,7 +115,8 @@ class TeamsWebhookControllerTest {
         ResponseEntity<Void> response = controller(ALLOWED_USER).webhook("Bearer t", null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     // -----------------------------------------------------------------------
@@ -109,14 +127,16 @@ class TeamsWebhookControllerTest {
     void ignoresNonMessageActivities() {
         controller(ALLOWED_USER).webhook("Bearer t", activity("conversationUpdate", ALLOWED_USER, null, "conv-1"));
 
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
     void ignoresActivitiesWithoutText() {
         controller(ALLOWED_USER).webhook("Bearer t", activity("message", ALLOWED_USER, null, "conv-1"));
 
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
@@ -125,7 +145,8 @@ class TeamsWebhookControllerTest {
                 controller(ALLOWED_USER).webhook("Bearer t", activity("message", ALLOWED_USER, "hello", null));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     // -----------------------------------------------------------------------
@@ -137,7 +158,7 @@ class TeamsWebhookControllerTest {
         controller(ALLOWED_USER).webhook("Bearer t", activity("message", "29:other-user", "hello", "conv-1"));
 
         verify(agent, never()).respondTo(any(AgentRequest.class));
-        verifyNoInteractions(channel);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
@@ -145,7 +166,8 @@ class TeamsWebhookControllerTest {
         controller(null).webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1"));
         controller("  ").webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1"));
 
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
@@ -179,7 +201,8 @@ class TeamsWebhookControllerTest {
                 .webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1", "channel"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     @Test
@@ -188,7 +211,8 @@ class TeamsWebhookControllerTest {
                 .webhook("Bearer t", activity("message", ALLOWED_USER, "hello", "conv-1", "groupChat"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        verifyNoInteractions(agent, channel, channelRegistry);
+        verifyNoInteractions(agent, channelRegistry);
+        verifyNoMoreInteractions(ignoreStubs(channel));
     }
 
     // -----------------------------------------------------------------------
