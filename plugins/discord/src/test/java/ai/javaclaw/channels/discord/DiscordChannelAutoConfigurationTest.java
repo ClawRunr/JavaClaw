@@ -9,6 +9,8 @@ import net.dv8tion.jda.api.JDA;
 import net.dv8tion.jda.api.exceptions.InvalidTokenException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -28,7 +30,44 @@ class DiscordChannelAutoConfigurationTest {
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     private final ChannelRegistry channelRegistry = new ChannelRegistry();
-    private final DiscordChannel channel = new DiscordChannel("123", mock(Agent.class), new ChatCommands(mock(ChatSessions.class)), mock(ChannelApprovals.class), channelRegistry);
+    private final DiscordChannel channel = new DiscordChannel("test-token", "123", mock(Agent.class), new ChatCommands(mock(ChatSessions.class)), mock(ChannelApprovals.class), channelRegistry);
+
+    /** The registry of the application contexts below; the channel above registers in its own. */
+    private final ChannelRegistry contextChannelRegistry = new ChannelRegistry();
+
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(DiscordChannelAutoConfiguration.class))
+            .withBean(Agent.class, () -> mock(Agent.class))
+            .withBean(ChatCommands.class, () -> new ChatCommands(mock(ChatSessions.class)))
+            .withBean(ChannelApprovals.class, () -> mock(ChannelApprovals.class))
+            .withBean(ChannelRegistry.class, () -> contextChannelRegistry);
+
+    @Test
+    void aContextWithoutDiscordSettingsKeepsTheChannelIdle(CapturedOutput output) {
+        contextRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(DiscordChannel.class).isConfigured()).isFalse();
+            assertThat(contextChannelRegistry.getLatestChannel()).isNull();
+        });
+
+        // A login attempt would log one of these from its own thread
+        await().during(Duration.ofMillis(500)).atMost(TIMEOUT)
+                .until(() -> !output.toString().contains("Discord integration") && !output.toString().contains("Discord channel could not start"));
+    }
+
+    @Test
+    void aContextWithABlankDiscordTokenKeepsTheChannelIdle(CapturedOutput output) {
+        contextRunner
+                .withPropertyValues("agent.channels.discord.token=", "agent.channels.discord.allowed-user=123")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(DiscordChannel.class).isConfigured()).isFalse();
+                    assertThat(contextChannelRegistry.getLatestChannel()).isNull();
+                });
+
+        await().during(Duration.ofMillis(500)).atMost(TIMEOUT)
+                .until(() -> !output.toString().contains("Discord integration") && !output.toString().contains("Discord channel could not start"));
+    }
 
     @Test
     void aRejectedTokenUnregistersTheChannelAndLogsOneErrorWithoutTheToken(CapturedOutput output) {

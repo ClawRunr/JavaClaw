@@ -128,7 +128,7 @@ class DiscordChannelTest {
     }
 
     private DiscordChannel channel(String allowedUser) {
-        return new DiscordChannel(allowedUser, agent, new ChatCommands(chatSessions),
+        return new DiscordChannel("test-token", allowedUser, agent, new ChatCommands(chatSessions),
                 new ChannelApprovals(agent, chatSessions, org.mockito.Mockito.mock(ToolApprovals.class)), new ChannelRegistry());
     }
 
