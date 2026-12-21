@@ -2,7 +2,7 @@ spring:
   application:
     name: JavaClaw
   config:
-    # The file ConfigurationManager writes, so the in-process restart after a change reads it.
+    # The file ConfigurationManager writes, read again when JavaClaw starts after a change.
     import: optional:file:./app/src/main/resources/application.private.yaml
   datasource:
     # Spring closes the database after JobRunr and the pool have stopped; H2 would close it as soon as the JVM exits.
@@ -20,11 +20,6 @@ spring:
 server:
   # Only this machine can reach the web chat; there is no login yet.
   address: 127.0.0.1
-
-management:
-  endpoint:
-    restart:
-      enabled: true
 
 vaadin:
   # Keeps Vaadin off the context root, where IndexController redirects to the HTMX chat.

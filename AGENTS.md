@@ -144,7 +144,7 @@ Incoming message → ChannelMessageReceivedEvent (channel name, message text)
 
 ## Configuration Management
 
-- **`ConfigurationManager`** (`base/src/main/java/ai/javaclaw/configuration/ConfigurationManager.java`): Updates nested YAML key-value paths in the runtime config file via SnakeYAML. Publishes `ConfigurationChangedEvent` on update, which triggers a full application restart.
+- **`ConfigurationManager`** (`base/src/main/java/ai/javaclaw/configuration/ConfigurationManager.java`): Updates nested YAML key-value paths in the runtime config file via SnakeYAML. Publishes `ConfigurationChangedEvent` on update; `JavaClawApplication` then exits with code 75 (debounced by `RestartDebouncer`), and the launcher (`javaclaw.sh` / `javaclaw.cmd`), `bootRun` or Docker's `--restart on-failure` starts a new process that reads the new configuration.
 - Runtime config file: `app/src/main/resources/application.private.yaml` (gitignored; imported into `application.yaml` via `spring.config.import`; read at startup and mutated by onboarding and the agents UI). `application.yaml` holds static defaults only.
 - Key config paths:
   - `agent.onboarding.completed` — set to `true` after onboarding
