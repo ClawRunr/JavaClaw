@@ -298,6 +298,8 @@ Key properties in `application.yaml`:
 | `jobrunr.dashboard.port` | JobRunr dashboard port (default: `8081`) |
 | `jobrunr.background-job-server.worker-count` | Concurrent job workers (default: `1`) |
 
+In the native executable, `jobrunr.dashboard.enabled`, `jobrunr.background-job-server.enabled` and `management.endpoint.restart.enabled` are fixed when it is built; changing them later has no effect.
+
 ### Dynamic Tool Discovery
 
 When enabled, JavaClaw uses Spring AI's "Tool Search Tool" pattern ("tool search") so the model discovers relevant tools at runtime instead of receiving every tool definition up front.
