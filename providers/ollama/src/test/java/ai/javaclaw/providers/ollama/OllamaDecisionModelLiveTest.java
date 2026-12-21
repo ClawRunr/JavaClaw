@@ -2,6 +2,7 @@ package ai.javaclaw.providers.ollama;
 
 import ai.javaclaw.llm.LlmProviderProperties.ProviderConfig;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.ai.decision.DecisionModel;
 import org.springframework.ai.decision.question.YesNoQuestion;
 
@@ -13,16 +14,15 @@ import java.time.Duration;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Asks a real local Ollama one question; skipped when the server or the model is missing. */
+@EnabledIf(value = "modelIsPulled", disabledReason = "needs a local Ollama with d1-omni:600m")
 class OllamaDecisionModelLiveTest {
 
     private static final String MODEL = "d1-omni:600m";
 
     @Test
     void answersAYesNoQuestion() {
-        assumeTrue(modelIsPulled(), "needs a local Ollama with " + MODEL);
         DecisionModel model = new OllamaDecisionModelFactory().create(new ProviderConfig("ollama", null, null, MODEL));
 
         double probability = model.call("The production server is down and customers cannot log in.",
@@ -33,7 +33,7 @@ class OllamaDecisionModelLiveTest {
         assertThat(probability).isGreaterThan(0.5);
     }
 
-    private static boolean modelIsPulled() {
+    static boolean modelIsPulled() {
         try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build()) {
             HttpRequest request = HttpRequest.newBuilder(URI.create(OllamaChatModelFactory.DEFAULT_BASE_URL + "/api/tags"))
                     .timeout(Duration.ofSeconds(2))
