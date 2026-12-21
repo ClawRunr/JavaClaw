@@ -32,6 +32,12 @@ public class WhatsApp {
         void onMessage(String fromJidId, String message);
     }
 
+    /** Told about an emoji somebody put on a message in our chat. */
+    @FunctionalInterface
+    public interface ReactionReceiver {
+        void onReaction(String chatJid, String messageId, String emoji);
+    }
+
     static final String INSTALL_HINT = "Install it (macOS: 'brew install openclaw/tap/wacli', "
             + "Linux: 'go install github.com/openclaw/wacli@latest').";
 
@@ -64,6 +70,7 @@ public class WhatsApp {
     private final CliRunner cliRunner;
     private final WacliSync sync;
     private final List<MessageReceiver> messageReceivers = new CopyOnWriteArrayList<>();
+    private final List<ReactionReceiver> reactionReceivers = new CopyOnWriteArrayList<>();
     private final Queue<String> sentMessageIds = new ConcurrentLinkedQueue<>();
     private final Queue<String> sentTexts = new ConcurrentLinkedQueue<>();
 
@@ -113,14 +120,18 @@ public class WhatsApp {
         return sync.isRunning();
     }
 
-    /** Sends a text message to our chat. */
-    public void sendMessage(String message) {
+    /**
+     * Sends a text message to our chat.
+     *
+     * @return the ID of the sent message, or {@code null} if it was not sent or wacli reported none
+     */
+    public String sendMessage(String message) {
         if (message == null || message.isBlank()) {
-            return;
+            return null;
         }
         if (!isConnected()) {
             LOGGER.warn("WhatsApp is not connected, cannot send message '{}'", message);
-            return;
+            return null;
         }
 
         List<String> arguments = new ArrayList<>(List.of("send", "text", "--to", chatJid, "--message", message, "--json"));
@@ -133,9 +144,11 @@ public class WhatsApp {
         CliResult result = runWacli(arguments.toArray(String[]::new));
         if (!result.isSuccess()) {
             LOGGER.error("'wacli send' exited with code {}: {}", result.exitCode(), result.stderr().strip());
-            return;
+            return null;
         }
-        rememberSentMessage(sentMessageId(result.stdout()));
+        String messageId = sentMessageId(result.stdout());
+        rememberSentMessage(messageId);
+        return messageId;
     }
 
     /**
@@ -163,14 +176,27 @@ public class WhatsApp {
         messageReceivers.add(messageReceiver);
     }
 
+    /** Registers a receiver to be told about reactions to messages in our chat. */
+    public void registerReactionReceiver(ReactionReceiver reactionReceiver) {
+        reactionReceivers.add(reactionReceiver);
+    }
+
     /** Called by {@link WhatsAppWebhookController} for every message wacli posts to us. */
     void onIncomingMessage(WacliWebhookPayload payload) {
-        if (payload == null || payload.text() == null || payload.text().isBlank()) {
+        if (payload == null) {
+            return;
+        }
+        boolean reaction = payload.reactionToId() != null && !payload.reactionToId().isBlank();
+        if (!reaction && (payload.text() == null || payload.text().isBlank())) {
             return;
         }
         // Both, as you are the sender of what you type in any chat, and a group member is in the chat without being us
         if (!isOurChat(payload.chat()) || !isOurChat(payload.senderJid())) {
             LOGGER.warn("Ignoring WhatsApp message from chat '{}', we only answer in '{}'", payload.chat(), chatJid);
+            return;
+        }
+        if (reaction) {
+            onIncomingReaction(payload);
             return;
         }
         // 'wacli sync' can echo our own replies back to us. FromMe alone does not tell them apart,
@@ -183,6 +209,16 @@ public class WhatsApp {
         }
         for (MessageReceiver messageReceiver : messageReceivers) {
             messageReceiver.onMessage(payload.chat(), payload.text());
+        }
+    }
+
+    private void onIncomingReaction(WacliWebhookPayload payload) {
+        // Taking a reaction back arrives as a reaction with no emoji
+        if (payload.reactionEmoji() == null || payload.reactionEmoji().isBlank()) {
+            return;
+        }
+        for (ReactionReceiver reactionReceiver : reactionReceivers) {
+            reactionReceiver.onReaction(payload.chat(), payload.reactionToId(), payload.reactionEmoji());
         }
     }
 

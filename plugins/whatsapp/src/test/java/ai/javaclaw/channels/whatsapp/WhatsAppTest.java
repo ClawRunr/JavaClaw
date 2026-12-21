@@ -321,6 +321,34 @@ class WhatsAppTest {
     }
 
     @Test
+    void reportsAReactionInOurChatToTheReactionReceivers() {
+        List<String> reactions = new ArrayList<>();
+        whatsApp.registerReactionReceiver((chatJid, messageId, emoji) -> reactions.add(messageId + " " + emoji));
+
+        whatsApp.onIncomingMessage(reaction(CHAT_JID, "msg-1", "👍"));
+
+        assertThat(reactions).containsExactly("msg-1 👍");
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void ignoresReactionsElsewhereAndReactionsTakenBack() {
+        List<String> reactions = new ArrayList<>();
+        whatsApp.registerReactionReceiver((chatJid, messageId, emoji) -> reactions.add(emoji));
+
+        whatsApp.onIncomingMessage(reaction("999@s.whatsapp.net", "msg-1", "👍"));
+        whatsApp.onIncomingMessage(reaction(CHAT_JID, "msg-1", ""));
+
+        assertThat(reactions).isEmpty();
+        assertThat(received).isEmpty();
+    }
+
+    private static WacliWebhookPayload reaction(String chatJid, String toMessageId, String emoji) {
+        return new WacliWebhookPayload(chatJid, "reaction-1", CHAT_JID, true, "", "Tester", TIMESTAMP,
+                toMessageId, emoji);
+    }
+
+    @Test
     void stopDisconnects() {
         whatsApp.stop();
 

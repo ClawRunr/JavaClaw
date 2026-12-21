@@ -14,6 +14,11 @@ import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
 /**
  * Puts the agent behind {@link WhatsApp}: it answers what arrives there, and it is where replies
  * to background tasks are delivered.
@@ -36,6 +41,24 @@ public class WhatsAppChannel implements Channel {
     /** Approval requests go out as plain text, within WhatsApp's message limit. */
     private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.plain(4000);
 
+    private static final Pattern APPROVE = Pattern.compile("/approve_[0-9a-f]{6}");
+
+    private static final Pattern DENY = Pattern.compile("/deny_[0-9a-f]{6}");
+
+    /** How many approval requests stay answerable by reaction. */
+    private static final int REMEMBERED_REQUESTS = 100;
+
+    /**
+     * The commands each sent approval request offered, by message ID. Only the webhook's one worker
+     * thread touches it. It is lost on restart; the typed commands still work then.
+     */
+    private final Map<String, String> requestCommands = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > REMEMBERED_REQUESTS;
+        }
+    };
+
     public WhatsAppChannel(WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent, ChatCommands chatCommands,
                            ChannelApprovals channelApprovals) {
         this.whatsApp = whatsApp;
@@ -56,6 +79,7 @@ public class WhatsAppChannel implements Channel {
             return;
         }
         whatsApp.registerMessageReceiver(this::onMessage);
+        whatsApp.registerReactionReceiver(this::onReaction);
         channelRegistry.registerChannel(this);
         LOGGER.info("Started WhatsApp integration via wacli");
     }
@@ -87,9 +111,33 @@ public class WhatsAppChannel implements Channel {
             if (!reply.answer().isBlank()) {
                 whatsApp.sendMessage(reply.answer());
             }
-            reply.requests().forEach(whatsApp::sendMessage);
+            reply.requests().forEach(this::sendRequest);
         } catch (RuntimeException e) {
             LOGGER.error("Failed to handle WhatsApp message for chat '{}'", fromJidId, e);
+        }
+    }
+
+    /** A thumbs up or down on an approval request does what typing its command does. */
+    void onReaction(String chatJid, String messageId, String emoji) {
+        String commands = requestCommands.get(messageId);
+        // A skin tone is added after the thumb, hence the prefix
+        Pattern wanted = emoji.startsWith("👍") ? APPROVE : emoji.startsWith("👎") ? DENY : null;
+        if (commands == null || wanted == null) {
+            return;
+        }
+        Matcher command = wanted.matcher(commands);
+        if (command.find()) {
+            onMessage(chatJid, command.group());
+        }
+    }
+
+    private void sendRequest(String request) {
+        // Only the last line: the lines above show the call's arguments, which the model wrote
+        String commands = request.substring(request.lastIndexOf('\n') + 1);
+        String hint = APPROVE.matcher(commands).find() ? "Or react 👍 to allow, 👎 to deny." : "Or react 👎 to deny.";
+        String messageId = whatsApp.sendMessage(request + "\n" + hint);
+        if (messageId != null) {
+            requestCommands.put(messageId, commands);
         }
     }
 

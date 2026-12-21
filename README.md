@@ -184,6 +184,8 @@ wacli chats list                    # every chat, with its JID
 wacli chats list --query "alice"    # search by name
 ```
 
+When a tool needs approval, react 👍 or 👎 to the request, or send the command it shows.
+
 Only one-to-one chats are accepted. Groups, newsletters and broadcasts are deliberately refused:
 the assistant authorises by chat, so every member of a group would be able to instruct it — and the
 agent can run shell commands. Point it at your own "Message Yourself" chat to talk to the assistant
