@@ -3,7 +3,7 @@ package ai.javaclaw.channels.teams;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -25,10 +25,14 @@ public class TeamsChannelAutoConfiguration {
         return new BotFrameworkJwtValidator(properties);
     }
 
+    /**
+     * Always created; it stays idle unless {@code agent.channels.teams.enabled} is {@code true}, compared
+     * like {@code @ConditionalOnProperty(havingValue = "true")} did (see {@link TeamsChannel#isConfigured()}).
+     */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "agent.channels.teams", name = "enabled", havingValue = "true")
-    public TeamsChannel teamsChannel(BotFrameworkTokenProvider tokenProvider, ChannelRegistry channelRegistry) {
-        return new TeamsChannel(tokenProvider, channelRegistry);
+    public TeamsChannel teamsChannel(@Value("${agent.channels.teams.enabled:false}") String enabled,
+                                     BotFrameworkTokenProvider tokenProvider, ChannelRegistry channelRegistry) {
+        return new TeamsChannel("true".equalsIgnoreCase(enabled), tokenProvider, channelRegistry);
     }
 }

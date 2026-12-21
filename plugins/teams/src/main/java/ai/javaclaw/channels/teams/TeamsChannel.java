@@ -20,20 +20,32 @@ public class TeamsChannel implements Channel {
 
     static final String CHANNEL_ID = "teams";
 
+    private final boolean enabled;
     private final BotFrameworkTokenProvider tokenProvider;
     private final HttpClient httpClient;
     private final AtomicReference<TeamsConversationReference> lastConversationReference =
             new AtomicReference<>();
 
-    public TeamsChannel(BotFrameworkTokenProvider tokenProvider, ChannelRegistry channelRegistry) {
-        this(tokenProvider, HttpClient.newHttpClient(), channelRegistry);
+    public TeamsChannel(boolean enabled, BotFrameworkTokenProvider tokenProvider, ChannelRegistry channelRegistry) {
+        this(enabled, tokenProvider, HttpClient.newHttpClient(), channelRegistry);
     }
 
-    TeamsChannel(BotFrameworkTokenProvider tokenProvider, HttpClient httpClient, ChannelRegistry channelRegistry) {
+    TeamsChannel(boolean enabled, BotFrameworkTokenProvider tokenProvider, HttpClient httpClient, ChannelRegistry channelRegistry) {
+        this.enabled = enabled;
         this.tokenProvider = tokenProvider;
         this.httpClient = httpClient;
-        channelRegistry.registerChannel(this);
-        LOGGER.info("Started Microsoft Teams channel");
+        if (enabled) {
+            channelRegistry.registerChannel(this);
+            LOGGER.info("Started Microsoft Teams channel");
+        }
+    }
+
+    /**
+     * Whether Teams is enabled in the settings. Otherwise the channel stays idle: it is not registered and
+     * the webhook is not served. Decided at runtime, so a native image built without it can still use Teams.
+     */
+    public boolean isConfigured() {
+        return enabled;
     }
 
     @Override
