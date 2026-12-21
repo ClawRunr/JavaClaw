@@ -29,11 +29,11 @@ public class TelegramChannelAutoConfiguration {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TelegramChannelAutoConfiguration.class);
 
+    /** Always created; it stays idle when the token or username is missing (see {@link TelegramChannel#isConfigured()}). */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "agent.channels.telegram", name = {"token", "username"})
-    public TelegramChannel telegramChannel(@Value("${agent.channels.telegram.token:null}") String botToken,
-                                           @Value("${agent.channels.telegram.username:null}") String allowedUsername,
+    public TelegramChannel telegramChannel(@Value("${agent.channels.telegram.token:}") String botToken,
+                                           @Value("${agent.channels.telegram.username:}") String allowedUsername,
                                            Agent agent,
                                            ChatCommands chatCommands,
                                            ChannelApprovals channelApprovals,
@@ -44,7 +44,7 @@ public class TelegramChannelAutoConfiguration {
     /**
      * Replaces the telegrambots starter's initializer (same condition as its configuration). That one registers
      * the bot during startup and fails the whole context when Telegram rejects it, so a wrong token kept
-     * JavaClaw from starting at all.
+     * JavaClaw from starting at all. It registers only configured Telegram channels, so an idle one never polls.
      */
     @Bean
     @ConditionalOnProperty(prefix = "telegrambots", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -53,14 +53,19 @@ public class TelegramChannelAutoConfiguration {
                                                          ObjectProvider<TelegramUrl> telegramUrl,
                                                          ObjectProvider<TelegramChannel> telegramChannel,
                                                          ChannelRegistry channelRegistry) {
+        List<SpringLongPollingBot> bots = longPollingBots.getIfAvailable(Collections::emptyList).stream()
+                .filter(bot -> !(bot instanceof TelegramChannel channel) || channel.isConfigured())
+                .toList();
         return new TelegramBotInitializer(telegramBotsApplication,
-                longPollingBots.getIfAvailable(Collections::emptyList),
+                bots,
                 telegramUrl.getIfAvailable(() -> TelegramUrl.DEFAULT_URL)) {
             @Override
             public void afterPropertiesSet() {
                 try {
                     super.afterPropertiesSet();
-                    telegramChannel.ifAvailable(_ -> LOGGER.info("Started Telegram integration"));
+                    telegramChannel.stream()
+                            .filter(TelegramChannel::isConfigured)
+                            .forEach(_ -> LOGGER.info("Started Telegram integration"));
                 } catch (RuntimeException e) {
                     if (!(e.getCause() instanceof TelegramApiException cause)) {
                         throw e;

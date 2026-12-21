@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -35,15 +36,44 @@ class TelegramChannelAutoConfigurationTest {
     private final ChannelRegistry channelRegistry = new ChannelRegistry();
     private final TelegramBotsLongPollingApplication telegramApplication = mock(TelegramBotsLongPollingApplication.class);
 
-    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+    private final ApplicationContextRunner unconfiguredContextRunner = new ApplicationContextRunner()
             .withConfiguration(AutoConfigurations.of(TelegramChannelAutoConfiguration.class, TelegramBotStarterConfiguration.class))
             .withBean(Agent.class, () -> mock(Agent.class))
             .withBean(ChatCommands.class, () -> new ChatCommands(mock(ChatSessions.class)))
             .withBean(ChannelApprovals.class, () -> mock(ChannelApprovals.class))
             .withBean(ChannelRegistry.class, () -> channelRegistry)
             // Stands in for the real one, which calls the Telegram API on registration
-            .withBean(TelegramBotsLongPollingApplication.class, () -> telegramApplication)
+            .withBean(TelegramBotsLongPollingApplication.class, () -> telegramApplication);
+
+    private final ApplicationContextRunner contextRunner = unconfiguredContextRunner
             .withPropertyValues("agent.channels.telegram.token=" + TOKEN, "agent.channels.telegram.username=allowed_user");
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aContextWithoutTelegramSettingsKeepsTheChannelIdle(CapturedOutput output) throws Exception {
+        unconfiguredContextRunner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getBean(TelegramChannel.class).isConfigured()).isFalse();
+            assertThat(channelRegistry.getLatestChannel()).isNull();
+        });
+
+        verify(telegramApplication, never()).registerBot(anyString(), any(Supplier.class), any(Function.class), any(LongPollingUpdateConsumer.class));
+        assertThat(output).doesNotContain("Started Telegram integration");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aContextWithBlankTelegramSettingsKeepsTheChannelIdle() throws Exception {
+        unconfiguredContextRunner
+                .withPropertyValues("agent.channels.telegram.token=", "agent.channels.telegram.username=allowed_user")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(TelegramChannel.class).isConfigured()).isFalse();
+                    assertThat(channelRegistry.getLatestChannel()).isNull();
+                });
+
+        verify(telegramApplication, never()).registerBot(anyString(), any(Supplier.class), any(Function.class), any(LongPollingUpdateConsumer.class));
+    }
 
     @Test
     @SuppressWarnings("unchecked")
