@@ -221,6 +221,8 @@ Templates live under `templates/onboarding/`, with plugin steps contributed from
 
 Built with GraalVM 25 (`GRAALVM_HOME` names it): `./gradlew :app:nativeCompile` writes `app/build/native/nativeCompile/javaclaw`. The builder takes most of the machine's memory unless its heap is capped with `-PnativeImageMaxHeap=12g` (or `ORG_GRADLE_PROJECT_nativeImageMaxHeap=12g`); it needs more than 10 GB, and a cap makes the build slower. What the libraries don't ship for the native image is in `app/src/main/java/ai/javaclaw/NativeRuntimeHints.java`.
 
+Smoke test, from the repository root with Java 25: `java smoke-test/SmokeTest.java <executable or app jar>`. It starts JavaClaw under the launcher in a fresh temporary directory with a fake model server (no API key), checks the web chat, tool approval, a Vaadin page, a scheduled task, web fetch, the restart after a configuration change and tool search, and exits with 1 on any failed check. `--playwright` also checks browser automation (the native executable needs `PLAYWRIGHT_DRIVER_DIR`, see the README). Run it on the jar too, to tell a native problem from a general one.
+
 ---
 
 ## Tests
