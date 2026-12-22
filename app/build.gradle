@@ -127,6 +127,12 @@ graalvmNative {
             // app applies java-library, for which the plugin builds a shared library by default.
             sharedLibrary = false
             buildArgs.add('-H:+ReportExceptionStackTraces')
+            // The builder takes most of the machine's memory unless capped, e.g. -PnativeImageMaxHeap=12g
+            // (it needs more than 10 GB, and a cap makes the build slower).
+            def maxHeap = providers.gradleProperty('nativeImageMaxHeap')
+            if (maxHeap.present) {
+                buildArgs.add("-J-Xmx${maxHeap.get()}")
+            }
         }
     }
 }

@@ -11,8 +11,10 @@ dependencies {
     implementation 'org.apache.commons:commons-lang3'
     implementation 'com.fasterxml.jackson.core:jackson-core'
 
-    // No idea?
-    runtimeOnly(libs.netty.resolver.dns.native.macos)
+    // Netty's DNS resolver reads the macOS DNS settings (per-domain resolvers, e.g. of a VPN) through this native
+    // library; without it Netty logs an error and falls back to /etc/resolv.conf. One library per Mac CPU.
+    runtimeOnly(variantOf(libs.netty.resolver.dns.native.macos) { classifier('osx-aarch_64') })
+    runtimeOnly(variantOf(libs.netty.resolver.dns.native.macos) { classifier('osx-x86_64') })
 
     implementation 'org.springframework.ai:spring-ai-client-chat'
     implementation 'org.springframework.ai:spring-ai-starter-mcp-client'

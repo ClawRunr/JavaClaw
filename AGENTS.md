@@ -217,6 +217,12 @@ Templates live under `templates/onboarding/`, with plugin steps contributed from
 
 ---
 
+## Native Executable
+
+Built with GraalVM 25 (`GRAALVM_HOME` names it): `./gradlew :app:nativeCompile` writes `app/build/native/nativeCompile/javaclaw`. The builder takes most of the machine's memory unless its heap is capped with `-PnativeImageMaxHeap=12g` (or `ORG_GRADLE_PROJECT_nativeImageMaxHeap=12g`); it needs more than 10 GB, and a cap makes the build slower. What the libraries don't ship for the native image is in `app/src/main/java/ai/javaclaw/NativeRuntimeHints.java`.
+
+---
+
 ## Tests
 
 - `base/src/test/` — `TaskManagerTest`, `TaskHandlerTest`, `FileSystemTaskRepositoryTest`: task lifecycle + file persistence; `DefaultChatClientRegistryTest` and `SubagentStoreTest`: model registry + subagent storage; `ConfigurationManagerTest`: YAML path updates; `ToolApprovalTest`, `ToolApprovalSettingsTest`, `ToolGrantsTest`, `ChannelApprovalsTest`, `SubagentToolApprovalTest` and `SessionStoreConfigurationTest` (restart while parked): tool approval on the real advisors, wired as in the test fixture `ApprovingAgents`.

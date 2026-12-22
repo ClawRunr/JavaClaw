@@ -8,6 +8,7 @@ import ai.javaclaw.tasks.Task.Status;
 import ai.javaclaw.tasks.TaskHandler.TaskResult;
 import org.jobrunr.configuration.JobRunr;
 import org.jobrunr.jobs.states.StateName;
+import org.jobrunr.configuration.JobRunrConfiguration.JobRunrConfigurationResult;
 import org.jobrunr.scheduling.JobScheduler;
 import org.jobrunr.server.JobActivator;
 import org.jobrunr.server.JobActivatorShutdownException;
@@ -47,18 +48,19 @@ class TaskManagerTest {
 
     InMemoryStorageProvider storageProvider;
     TaskManager taskManager;
+    JobScheduler lambdaJobScheduler;
 
     @BeforeEach
     void setUp() {
         storageProvider = new InMemoryStorageProvider();
-        JobScheduler jobScheduler = JobRunr.configure()
+        JobRunrConfigurationResult jobRunr = JobRunr.configure()
                 .useStorageProvider(storageProvider)
                 .useJobActivator(getJobActivator())
                 .useBackgroundJobServer(usingStandardBackgroundJobServerConfiguration().andPollInterval(Duration.ofMillis(200)))
-                .initialize()
-                .getJobScheduler();
+                .initialize();
 
-        taskManager = new TaskManager(jobScheduler, storageProvider, taskRepositoryMock);
+        taskManager = new TaskManager(jobRunr.getJobRequestScheduler(), storageProvider, taskRepositoryMock);
+        lambdaJobScheduler = jobRunr.getJobScheduler();
     }
 
     @AfterEach
@@ -76,6 +78,19 @@ class TaskManagerTest {
                 && request.kind() == SessionKind.TASK), any())).thenReturn(new TaskResult(Status.completed, "All mail was summarized!"));
 
         taskManager.create("handle-email", "Process unread email messages");
+
+        await().until(() -> storageProvider.countJobs(StateName.SUCCEEDED) == 1);
+    }
+
+    @Test
+    void aTaskJobQueuedBeforeTaskJobsBecameJobRequestsStillRuns() {
+        Task saved = new Task("some-id", "handle-email", Instant.now(), Task.Status.todo, "Process unread email messages");
+        when(taskRepositoryMock.getTaskById("some-id")).thenReturn(saved);
+        when(taskRepositoryMock.save(any(Task.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(agentMock.prompt(any(), any())).thenReturn(new TaskResult(Status.completed, "Done"));
+
+        // How earlier versions queued a task: such jobs may still wait in the database
+        lambdaJobScheduler.<TaskHandler>enqueue(x -> x.executeTask("some-id"));
 
         await().until(() -> storageProvider.countJobs(StateName.SUCCEEDED) == 1);
     }
