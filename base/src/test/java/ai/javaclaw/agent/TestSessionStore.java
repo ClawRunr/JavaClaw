@@ -1,20 +1,18 @@
 package ai.javaclaw.agent;
 
+import ai.javaclaw.ApprovingAgents;
 import ai.javaclaw.agent.session.SessionStoreConfiguration;
-import org.h2.jdbcx.JdbcConnectionPool;
 import org.springaicommunity.session.turn.TurnService;
 import org.springframework.ai.session.DefaultSessionService;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.jdbc.JdbcSessionRepository;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
+import javax.sql.DataSource;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-import java.util.UUID;
 
 /**
  * The session store as the application builds it — Spring AI's JDBC repository with JavaClaw's
@@ -33,16 +31,15 @@ final class TestSessionStore {
     final SessionTurns sessionTurns;
 
     TestSessionStore() {
-        JdbcConnectionPool pool = JdbcConnectionPool.create("jdbc:h2:mem:sessions-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
-        new ResourceDatabasePopulator(new ClassPathResource("org/springframework/ai/session/jdbc/schema-h2.sql")).execute(pool);
+        DataSource database = ApprovingAgents.database();
         repository = JdbcSessionRepository.builder()
-                .dataSource(pool)
+                .dataSource(database)
                 .indexedAttributes(SessionStoreConfiguration.INDEXED_ATTRIBUTES)
                 .build();
         service = DefaultSessionService.builder().sessionRepository(repository).build();
         chatSessions = new ChatSessions(service, repository, clock);
         turns = new TurnService(service);
-        grants = new ToolGrants(pool);
+        grants = new ToolGrants(database);
         toolApprovals = new ToolApprovals(service, turns, grants);
         sessionTurns = new SessionTurns(turns);
     }

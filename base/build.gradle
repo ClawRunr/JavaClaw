@@ -23,15 +23,16 @@ dependencies {
     implementation(libs.spring.ai.agent.utils)
 
     // Session memory. The JDBC auto-configuration (and the starter that brings it) is left out on
-    // purpose: it binds to the single DataSource bean, which is the one JobRunr uses.
+    // purpose: it would create the session tables itself, and Flyway does that.
     implementation 'org.springframework.ai:spring-ai-session-jdbc'
     implementation 'org.springframework.ai:spring-ai-session-advisor'
     implementation 'org.springframework.ai:spring-ai-autoconfigure-model-session'
     // Runs each call as a turn of its session, which parks on a tool call that needs confirmation
     implementation(libs.spring.ai.session.turn.advisor)
 
-    // The sessions database is opened directly, through H2's own connection pool
-    implementation 'com.h2database:h2'
+    // Migrates the database (db/migration)
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+
     // The main agent with tool approval, wired as the application wires it, for the app's tests too
     testFixturesImplementation(platform(libs.bom.spring.ai))
     testFixturesImplementation(platform(libs.bom.spring.boot))
@@ -39,9 +40,9 @@ dependencies {
     testFixturesImplementation 'org.springframework.ai:spring-ai-session'
     testFixturesImplementation(libs.spring.ai.session.turn.advisor)
     testFixturesImplementation 'com.h2database:h2'
+    testFixturesImplementation 'org.flywaydb:flyway-core'
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testImplementation 'org.springframework.boot:spring-boot-starter-jdbc'
     testImplementation 'org.awaitility:awaitility'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     // Subagents get agent-utils' web fetch tool, which runs on RestClient (the app has it)

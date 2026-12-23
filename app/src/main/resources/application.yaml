@@ -5,7 +5,8 @@ spring:
     # The file ConfigurationManager writes, so the in-process restart after a change reads it.
     import: optional:file:./app/src/main/resources/application.private.yaml
   datasource:
-    url: jdbc:h2:file:./workspace/app
+    # Spring closes the database after JobRunr and the pool have stopped; H2 would close it as soon as the JVM exits.
+    url: jdbc:h2:file:./workspace/app;DB_CLOSE_ON_EXIT=FALSE
   ai:
     model:
       chat: unknown

@@ -38,41 +38,37 @@ import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.advisor.SessionAdvisors;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 import reactor.core.publisher.Flux;
 
-import javax.sql.DataSource;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 /**
- * The session store as the application wires it: Spring Boot's own DataSource next to it, and
- * Spring AI's session service auto-configuration on top. A second context on the same workspace is
- * an application restart.
+ * The session store as the application wires it: on Spring Boot's DataSource, migrated by its Flyway
+ * support, with Spring AI's session service auto-configuration on top. A second context on the same
+ * database is an application restart.
  */
 class SessionStoreConfigurationTest {
 
     @TempDir
     Path workspace;
 
-    private final String appDatabase = "jdbc:h2:mem:app-" + UUID.randomUUID();
-
     private ApplicationContextRunner runner() {
         return new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class,
+                .withConfiguration(AutoConfigurations.of(DataSourceAutoConfiguration.class, FlywayAutoConfiguration.class,
                         SessionServiceAutoConfiguration.class))
                 .withUserConfiguration(SessionStoreConfiguration.class)
-                .withPropertyValues("agent.workspace=" + workspace.toUri(), "spring.datasource.url=" + appDatabase);
+                .withPropertyValues("spring.datasource.url=jdbc:h2:file:" + workspace.resolve("app"));
     }
 
     @Test
@@ -135,22 +131,6 @@ class SessionStoreConfigurationTest {
             assertThat(turns.status(sessionId).isParked()).isFalse();
         });
     }
-
-    @Test
-    void theSessionsDatabaseIsItsOwnAndNotADataSourceBean() {
-        runner().run(context -> {
-            agent(context).respondTo(AgentRequest.chat(ConversationKey.web(), SessionChannel.WEB, "Weather in Paris?"));
-
-            assertThat(context.getBeansOfType(DataSource.class)).hasSize(1);
-            JdbcTemplate app = new JdbcTemplate(context.getBean(DataSource.class));
-            assertThat(app.queryForObject("SELECT DATABASE_PATH()", String.class)).isNull(); // the in-memory app database
-            assertThat(app.queryForObject(
-                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME LIKE 'AI_SESSION%'", Integer.class))
-                    .isZero();
-            assertThat(workspace.resolve("data/sessions.mv.db")).isRegularFile();
-        });
-    }
-
 
     /** The agent wired as the application wires it: tool loop first, session advisors around and inside it. */
     private static DefaultAgent agent(ApplicationContext context) {
