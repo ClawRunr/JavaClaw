@@ -298,6 +298,19 @@ Key properties in `application.yaml`:
 | `jobrunr.dashboard.port` | JobRunr dashboard port (default: `8081`) |
 | `jobrunr.background-job-server.worker-count` | Concurrent job workers (default: `1`) |
 
+### Decision Model (optional)
+
+A decision model answers typed yes/no, choice and score questions with probabilities. No feature uses it yet. With [Ollama](https://ollama.com) 0.40.4 or later, pull one (`ollama pull d1-omni:600m`) and add to `app/src/main/resources/application.private.yaml`:
+
+```yaml
+agent:
+  llm:
+    decision:
+      provider: ollama
+      model: d1-omni:600m                # default
+      base-url: http://localhost:11434   # default
+```
+
 ### Dynamic Tool Discovery
 
 When enabled, JavaClaw uses Spring AI's "Tool Search Tool" pattern ("tool search") so the model discovers relevant tools at runtime instead of receiving every tool definition up front.

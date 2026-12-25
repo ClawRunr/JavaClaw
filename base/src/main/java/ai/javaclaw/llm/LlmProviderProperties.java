@@ -21,6 +21,9 @@ import java.util.Map;
  *         provider: ollama
  *         base-url: http://localhost:11434
  *         model: llama3.2
+ *     decision:            # optional
+ *       provider: ollama
+ *       model: d1-omni:600m
  * </pre>
  */
 @ConfigurationProperties(prefix = "agent.llm")
@@ -30,6 +33,17 @@ public class LlmProviderProperties {
     public static final String DEFAULT_PROVIDER_NAME = "default";
 
     private Map<String, ProviderConfig> providers = new LinkedHashMap<>();
+
+    /** The optional decision model, {@code agent.llm.decision}; null when not configured. */
+    private ProviderConfig decision;
+
+    public ProviderConfig getDecision() {
+        return decision;
+    }
+
+    public void setDecision(ProviderConfig decision) {
+        this.decision = decision;
+    }
 
     public Map<String, ProviderConfig> getProviders() {
         return providers;
