@@ -39,22 +39,6 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
         // the directories one level below org/jobrunr/storage/sql. Part of that workaround
         hints.resources().registerPattern("org/jobrunr/storage/sql/*/migrations");
         hints.resources().registerPattern("org/jobrunr/storage/sql/*/migrations/*.sql");
-        // Netty's macOS DNS library (see base/build.gradle): Netty creates its provider reflectively, which then loads
-        // the library from the classpath
-        hints.reflection().registerType(TypeReference.of("io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider"),
-                MemberCategory.INVOKE_PUBLIC_CONSTRUCTORS);
-        hints.resources().registerPattern("META-INF/native/libnetty_resolver_dns_native_macos_*.jnilib");
-        // The library's JNI_OnLoad finds these classes and binds their native methods; Netty ships no JNI metadata for
-        // the first two, and the others' only applies once Netty's Unix transport is in use
-        Stream.of("io.netty.resolver.dns.macos.MacOSDnsServerAddressStreamProvider",
-                        "io.netty.resolver.dns.macos.DnsResolver",
-                        "io.netty.channel.unix.ErrorsStaticallyReferencedJniMethods",
-                        "io.netty.channel.unix.Socket",
-                        "io.netty.channel.unix.DatagramSocketAddress",
-                        "io.netty.channel.unix.DomainDatagramSocketAddress",
-                        "io.netty.channel.ChannelException")
-                .forEach(type -> hints.jni().registerType(TypeReference.of(type), MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
-                        MemberCategory.INVOKE_DECLARED_METHODS, MemberCategory.ACCESS_DECLARED_FIELDS));
         // Vaadin finds its routes by scanning vaadin.allowed-packages (ai.javaclaw) at run time, through the class
         // files. In the native image that scan stops at the first class file it cannot read, so it finds no route
         // (and logs a warning for every scan); with JavaClaw's class files included it works as in the JVM

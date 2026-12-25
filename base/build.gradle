@@ -13,6 +13,7 @@ dependencies {
 
     // Netty's DNS resolver reads the macOS DNS settings (per-domain resolvers, e.g. of a VPN) through this native
     // library; without it Netty logs an error and falls back to /etc/resolv.conf. One library per Mac CPU.
+    // Its native image hints are in NettyMacOsDnsHints.
     runtimeOnly(variantOf(libs.netty.resolver.dns.native.macos) { classifier('osx-aarch_64') })
     runtimeOnly(variantOf(libs.netty.resolver.dns.native.macos) { classifier('osx-x86_64') })
 
