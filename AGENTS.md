@@ -62,7 +62,7 @@ Each **provider** implements `AgentOnboardingProvider` (in `base`) and self-regi
 ```
 User/Agent → TaskManager.create()
   → Task written as .md file via TaskRepository
-  → JobRunr enqueues TaskHandler.executeTask(taskId)
+  → JobRunr enqueues a TaskHandler.ExecuteTask(taskId) job, which TaskHandler.run() handles
   → TaskHandler: marks in_progress → prompts Agent → marks completed/awaiting_human_input
   → On error: resets status back to todo (retried up to 3 times by JobRunr)
 ```

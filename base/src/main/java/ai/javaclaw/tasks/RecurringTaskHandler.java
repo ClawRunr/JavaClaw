@@ -32,7 +32,7 @@ public class RecurringTaskHandler implements JobRequestHandler<RecurringTaskHand
             return RecurringTaskHandler.class;
         }
 
-        /** Shown in the job's name in the JobRunr dashboard (the {@code %0} of {@link #run}), as for the earlier jobs. */
+        /** Shown in the job's name in the JobRunr dashboard (the {@code %0} of {@link #run}). */
         @Override
         public String toString() {
             return recurringTaskId;
@@ -42,13 +42,7 @@ public class RecurringTaskHandler implements JobRequestHandler<RecurringTaskHand
     @Override
     @Job(name = "Recurring task '%0'", retries = 3)
     public void run(ExecuteRecurringTask request) {
-        executeTask(request.recurringTaskId());
-    }
-
-    /** Also run directly by recurring jobs that were scheduled before they became {@link ExecuteRecurringTask} jobs. */
-    @Job(name = "Recurring task '%0'", retries = 3)
-    public void executeTask(String recurringTaskId) {
-        RecurringTask recurringTask = taskRepository.getRecurringTaskById(recurringTaskId);
+        RecurringTask recurringTask = taskRepository.getRecurringTaskById(request.recurringTaskId());
         taskManager.createTaskFromRecurringTask(recurringTask);
     }
 }

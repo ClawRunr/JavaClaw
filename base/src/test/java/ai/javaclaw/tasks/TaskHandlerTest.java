@@ -56,7 +56,7 @@ class TaskHandlerTest {
         when(agentMock.prompt(any(AgentRequest.class), eq(TaskResult.class)))
                 .thenReturn(new TaskResult(Task.Status.completed, "done"));
 
-        taskHandler.executeTask(task.getId());
+        taskHandler.run(new TaskHandler.ExecuteTask(task.getId()));
 
         AgentRequest request = requestPassedToAgent();
         assertThat(request.kind()).isEqualTo(SessionKind.TASK);

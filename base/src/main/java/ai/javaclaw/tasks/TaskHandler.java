@@ -46,7 +46,7 @@ public class TaskHandler implements JobRequestHandler<TaskHandler.ExecuteTask> {
             return TaskHandler.class;
         }
 
-        /** The job's name in the JobRunr dashboard (the {@code %0} of {@link #run}), as for the earlier jobs. */
+        /** The job's name in the JobRunr dashboard (the {@code %0} of {@link #run}). */
         @Override
         public String toString() {
             return taskId;
@@ -56,12 +56,7 @@ public class TaskHandler implements JobRequestHandler<TaskHandler.ExecuteTask> {
     @Override
     @Job(name = "%0", retries = 3)
     public void run(ExecuteTask request) {
-        executeTask(request.taskId());
-    }
-
-    /** Also run directly by jobs that were queued before tasks became {@link ExecuteTask} jobs. */
-    @Job(name = "%0", retries = 3)
-    public void executeTask(String taskId) {
+        String taskId = request.taskId();
         Task task = taskRepository.getTaskById(taskId);
 
         if (!Task.Status.todo.equals(task.getStatus())) {
