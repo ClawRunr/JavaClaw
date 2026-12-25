@@ -28,14 +28,14 @@ public class WhatsAppChannelAutoConfiguration {
     }
 
     /**
-     * Always created; it stays idle unless {@code agent.channels.whatsapp.enabled} is {@code true}, compared
-     * like {@code @ConditionalOnProperty(havingValue = "true")} did (see {@link WhatsAppChannel#isConfigured()}).
+     * Always created; it stays idle unless {@code agent.channels.whatsapp.enabled} is {@code true}
+     * (see {@link WhatsAppChannel#isConfigured()}).
      */
     @Bean
     @ConditionalOnMissingBean
-    public WhatsAppChannel whatsAppChannel(@Value("${agent.channels.whatsapp.enabled:false}") String enabled,
+    public WhatsAppChannel whatsAppChannel(@Value("${agent.channels.whatsapp.enabled:false}") boolean enabled,
                                            WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent,
                                            ChatCommands chatCommands, ChannelApprovals channelApprovals) {
-        return new WhatsAppChannel("true".equalsIgnoreCase(enabled), whatsApp, channelRegistry, agent, chatCommands, channelApprovals);
+        return new WhatsAppChannel(enabled, whatsApp, channelRegistry, agent, chatCommands, channelApprovals);
     }
 }

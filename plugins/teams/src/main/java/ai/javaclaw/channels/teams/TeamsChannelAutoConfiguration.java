@@ -26,13 +26,13 @@ public class TeamsChannelAutoConfiguration {
     }
 
     /**
-     * Always created; it stays idle unless {@code agent.channels.teams.enabled} is {@code true}, compared
-     * like {@code @ConditionalOnProperty(havingValue = "true")} did (see {@link TeamsChannel#isConfigured()}).
+     * Always created; it stays idle unless {@code agent.channels.teams.enabled} is {@code true}
+     * (see {@link TeamsChannel#isConfigured()}).
      */
     @Bean
     @ConditionalOnMissingBean
-    public TeamsChannel teamsChannel(@Value("${agent.channels.teams.enabled:false}") String enabled,
+    public TeamsChannel teamsChannel(@Value("${agent.channels.teams.enabled:false}") boolean enabled,
                                      BotFrameworkTokenProvider tokenProvider, ChannelRegistry channelRegistry) {
-        return new TeamsChannel("true".equalsIgnoreCase(enabled), tokenProvider, channelRegistry);
+        return new TeamsChannel(enabled, tokenProvider, channelRegistry);
     }
 }

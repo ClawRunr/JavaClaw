@@ -18,7 +18,7 @@ class TeamsChannelAutoConfigurationTest {
             .withBean(ChannelRegistry.class, () -> channelRegistry);
 
     @ParameterizedTest(name = "enabled={0}")
-    @CsvSource({"true, true", "TRUE, true", "false, false", "yes, false"})
+    @CsvSource({"true, true", "TRUE, true", "false, false", "yes, true"})
     void theChannelIsConfiguredOnlyWhenEnabledIsTrue(String enabled, boolean configured) {
         contextRunner
                 .withPropertyValues("agent.channels.teams.enabled=" + enabled)

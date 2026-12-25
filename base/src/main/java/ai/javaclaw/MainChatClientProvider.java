@@ -75,8 +75,7 @@ public class MainChatClientProvider {
                                   SessionService sessionService,
                                   ToolCallingManager toolCallingManager,
                                   ObjectProvider<ToolSearchToolCallingAdvisor> toolSearchAdvisorProvider,
-                                  // Compared like @ConditionalOnProperty(havingValue = "true", matchIfMissing = true) did
-                                  @Value("${javaclaw.tools.dynamic-discovery.enabled:true}") String toolSearchEnabled,
+                                  @Value("${javaclaw.tools.dynamic-discovery.enabled:true}") boolean toolSearchEnabled,
                                   SyncMcpToolCallbackProvider mcpToolProvider,
                                   TaskManager taskManager,
                                   ConfigurationManager configurationManager,
@@ -88,7 +87,7 @@ public class MainChatClientProvider {
         this.sessionService = sessionService;
         this.toolCallingManager = toolCallingManager;
         this.toolSearchAdvisorProvider = toolSearchAdvisorProvider;
-        this.toolSearchEnabled = "true".equalsIgnoreCase(toolSearchEnabled);
+        this.toolSearchEnabled = toolSearchEnabled;
         this.mcpToolProvider = mcpToolProvider;
         this.taskManager = taskManager;
         this.configurationManager = configurationManager;

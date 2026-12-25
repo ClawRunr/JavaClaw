@@ -8,14 +8,11 @@ import org.springframework.context.annotation.Bean;
 @AutoConfiguration
 public class PlaywrightAutoConfiguration {
 
-    /**
-     * Checks the setting at runtime, so a native image built without it can still use Playwright.
-     * Compared like {@code @ConditionalOnProperty(havingValue = "true")} did.
-     */
+    /** Checks the setting at runtime, so a native image built without it can still use Playwright. */
     @Bean
     public AutoDiscoveredTool<PlaywrightBrowserTool> autoDiscoveredPlaywrightBrowserTool(PlaywrightBrowserTool playwrightBrowserTool,
-                                                                                         @Value("${agent.tools.playwright.enabled:false}") String enabled) {
-        if (!"true".equalsIgnoreCase(enabled)) {
+                                                                                         @Value("${agent.tools.playwright.enabled:false}") boolean enabled) {
+        if (!enabled) {
             return AutoDiscoveredTool.notConfigured();
         }
         return AutoDiscoveredTool.of(playwrightBrowserTool);

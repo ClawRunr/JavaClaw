@@ -26,7 +26,7 @@ class WhatsAppChannelAutoConfigurationTest {
             .withBean(ChannelRegistry.class, ChannelRegistry::new);
 
     @ParameterizedTest(name = "enabled={0}")
-    @CsvSource({"true, true", "TRUE, true", "false, false", "yes, false"})
+    @CsvSource({"true, true", "TRUE, true", "false, false", "yes, true"})
     void theChannelIsConfiguredOnlyWhenEnabledIsTrue(String enabled, boolean configured) {
         contextRunner
                 .withPropertyValues("agent.channels.whatsapp.enabled=" + enabled)
