@@ -9,6 +9,7 @@ import ai.javaclaw.agent.ToolGrants;
 import ai.javaclaw.llm.ChatClientRegistry;
 import ai.javaclaw.tools.PolicyToolCallingManager;
 import ai.javaclaw.tools.ToolApprovalSettings;
+import org.flywaydb.core.Flyway;
 import org.h2.jdbcx.JdbcConnectionPool;
 import org.springaicommunity.session.turn.TurnService;
 import org.springaicommunity.session.turn.advisor.TurnAdvisors;
@@ -19,6 +20,7 @@ import org.springframework.ai.model.tool.ToolCallingManager;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.tool.ToolCallback;
 
+import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.UUID;
@@ -40,7 +42,14 @@ public final class ApprovingAgents {
 
     /** Grants in an in-memory database of their own. */
     public static ToolGrants grants() {
-        return new ToolGrants(JdbcConnectionPool.create("jdbc:h2:mem:grants-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""));
+        return new ToolGrants(database());
+    }
+
+    /** A new in-memory database, migrated by Flyway from {@code db/migration} (its default location). */
+    public static DataSource database() {
+        DataSource database = JdbcConnectionPool.create("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        Flyway.configure().dataSource(database).load().migrate();
+        return database;
     }
 
     /** @param tools objects with {@code @Tool} methods */

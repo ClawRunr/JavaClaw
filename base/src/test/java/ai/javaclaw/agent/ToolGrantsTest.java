@@ -127,8 +127,7 @@ class ToolGrantsTest {
     void aGrantReadsBackAsItWasReturnedWhenTheClockHasNanoseconds() {
         // Linux clocks have nanoseconds; the TIMESTAMP column keeps microseconds
         Clock nanoseconds = Clock.fixed(Instant.parse("2026-11-29T10:15:30.123456789Z"), ZoneOffset.UTC);
-        ToolGrants grants = new ToolGrants(org.h2.jdbcx.JdbcConnectionPool.create(
-                "jdbc:h2:mem:grants-" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", ""), nanoseconds);
+        ToolGrants grants = new ToolGrants(new RecordingDataSource().dataSource, nanoseconds);
 
         ToolGrants.Grant grant = grants.grant("weather", ToolGrants.Effect.ALLOW);
 

@@ -16,22 +16,14 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The owner's "Always allow" and "Always deny" decisions: grants that decide every later call of a
- * tool, everywhere, without asking. Kept in the {@code tool_grant} table of the sessions database,
- * created on first use, so they survive a restart. A tool has at most one grant: a new one
- * replaces the old.
+ * tool, everywhere, without asking. Kept in the {@code tool_grant} table of the database,
+ * so they survive a restart. A tool has at most one grant: a new one replaces the old.
  *
  * <p>The grants are also kept in memory, loaded once and updated after each grant or revoke, so
  * deciding a tool call ({@link #active(String)}) never reads the database. JavaClaw runs as one
  * process, and every change goes through here.
  */
 public class ToolGrants {
-
-    static final String SCHEMA = """
-            CREATE TABLE IF NOT EXISTS tool_grant (
-                tool        VARCHAR(255) PRIMARY KEY,
-                effect      VARCHAR(8)   NOT NULL,
-                created_at  TIMESTAMP    NOT NULL
-            )""";
 
     /** What a grant does to a call of its tool. */
     public enum Effect {
@@ -62,7 +54,7 @@ public class ToolGrants {
     /** The grant of each tool that has one, as stored. */
     private final Map<String, Grant> byTool = new ConcurrentHashMap<>();
 
-    /** Creates the table if it is missing, and loads the grants. */
+    /** Loads the grants; the database is already migrated. */
     public ToolGrants(DataSource dataSource) {
         this(dataSource, Clock.systemUTC());
     }
@@ -70,7 +62,6 @@ public class ToolGrants {
     ToolGrants(DataSource dataSource, Clock clock) {
         this.jdbc = JdbcClient.create(dataSource);
         this.clock = clock;
-        jdbc.sql(SCHEMA).update();
         active().forEach(grant -> byTool.put(grant.tool(), grant));
     }
 

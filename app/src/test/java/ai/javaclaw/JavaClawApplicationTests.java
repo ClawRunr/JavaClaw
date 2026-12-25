@@ -19,7 +19,7 @@ import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Starts the whole application, on a workspace and an application database of its own.
+ * Starts the whole application on a new workspace, whose database does not exist yet.
  */
 @SpringBootTest
 class JavaClawApplicationTests {
@@ -29,23 +29,27 @@ class JavaClawApplicationTests {
     @DynamicPropertySource
     static void isolate(DynamicPropertyRegistry registry) {
         registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-        registry.add("spring.datasource.url", () -> "jdbc:h2:mem:javaclaw-application-test");
+        registry.add("spring.datasource.url", () -> "jdbc:h2:file:" + WORKSPACE.resolve("app"));
         registry.add("jobrunr.dashboard.enabled", () -> "false");
     }
 
     @Autowired
     ApplicationContext context;
 
+    /** Flyway refuses a database that already has tables, so this only starts if it runs before JobRunr. */
     @Test
-    void startsWithSessionsInTheirOwnDatabaseAndJobRunrOnTheApplicationDatabase() {
+    void startsOnAnEmptyWorkspaceWithEverythingInOneDatabase() {
         assertThat(context.getBean(ChatSessions.class).list(ConversationKey.web())).isEmpty();
         assertThat(context.getBean(ChatSessions.class).otherConversations(ConversationKey.web())).isEmpty();
-        assertThat(WORKSPACE.resolve("data/sessions.mv.db")).isRegularFile();
+        assertThat(WORKSPACE.resolve("app.mv.db")).isRegularFile();
 
         assertThat(context.getBeansOfType(DataSource.class)).hasSize(1);
-        JdbcTemplate app = new JdbcTemplate(context.getBean(DataSource.class));
-        assertThat(tables(app, "JOBRUNR_%")).isPositive();
-        assertThat(tables(app, "AI_SESSION%")).isZero();
+        JdbcTemplate database = new JdbcTemplate(context.getBean(DataSource.class));
+        assertThat(tables(database, "JOBRUNR_%")).isPositive();
+        assertThat(tables(database, "AI_SESSION%")).isEqualTo(3);
+        assertThat(tables(database, "TOOL_GRANT")).isEqualTo(1);
+        assertThat(database.queryForList("SELECT \"script\" FROM \"flyway_schema_history\" WHERE \"version\" IS NOT NULL", String.class))
+                .containsExactly("V1__sessions.sql");
     }
 
     private static int tables(JdbcTemplate database, String namePattern) {

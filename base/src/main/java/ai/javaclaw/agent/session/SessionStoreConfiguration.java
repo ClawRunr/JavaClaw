@@ -6,18 +6,17 @@ import org.springaicommunity.session.turn.TurnService;
 import org.springframework.ai.session.SessionAttributes;
 import org.springframework.ai.session.SessionService;
 import org.springframework.ai.session.jdbc.JdbcSessionRepository;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.Resource;
 
-import java.io.IOException;
+import javax.sql.DataSource;
 import java.util.Set;
 
 /**
- * Session memory on Spring AI's JDBC session repository, in an H2 database of its own at
- * {@code {agent.workspace}/data/sessions}. Spring AI's auto-configuration builds the
- * {@code SessionService} on it.
+ * Session memory on Spring AI's JDBC session repository, in the application's database. Flyway
+ * creates the tables ({@code db/migration}) before these beans read them. Spring AI's
+ * auto-configuration builds the {@code SessionService} on the repository.
  */
 @Configuration(proxyBeanMethods = false)
 public class SessionStoreConfiguration {
@@ -29,27 +28,24 @@ public class SessionStoreConfiguration {
     public static final Set<String> INDEXED_ATTRIBUTES =
             Set.of(SessionAttributes.AGENT_NAME, ChatSessions.CONVERSATION, ChatSessions.TITLE);
 
-    @Bean(destroyMethod = "close")
-    SessionDatabase sessionDatabase(@Value("${agent.workspace}") Resource workspace) throws IOException {
-        return new SessionDatabase(workspace.getFilePath().resolve("data"));
-    }
-
     /** The turns run in the sessions: running, parked on a question, or ended. */
     @Bean
     TurnService turnService(SessionService sessionService) {
         return new TurnService(sessionService);
     }
 
-    /** The owner's "Always allow" and "Always deny" grants, in the sessions database. */
+    /** The owner's "Always allow" and "Always deny" grants. */
     @Bean
-    ToolGrants toolGrants(SessionDatabase sessionDatabase) {
-        return new ToolGrants(sessionDatabase.dataSource());
+    @DependsOnDatabaseInitialization
+    ToolGrants toolGrants(DataSource dataSource) {
+        return new ToolGrants(dataSource);
     }
 
     @Bean
-    JdbcSessionRepository sessionRepository(SessionDatabase sessionDatabase) {
+    @DependsOnDatabaseInitialization
+    JdbcSessionRepository sessionRepository(DataSource dataSource) {
         return JdbcSessionRepository.builder()
-                .dataSource(sessionDatabase.dataSource())
+                .dataSource(dataSource)
                 .indexedAttributes(INDEXED_ATTRIBUTES)
                 .build();
     }

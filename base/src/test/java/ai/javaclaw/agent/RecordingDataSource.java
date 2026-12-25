@@ -1,6 +1,6 @@
 package ai.javaclaw.agent;
 
-import org.h2.jdbcx.JdbcConnectionPool;
+import ai.javaclaw.ApprovingAgents;
 
 import javax.sql.DataSource;
 import java.lang.reflect.InvocationTargetException;
@@ -8,7 +8,6 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 
@@ -27,10 +26,10 @@ final class RecordingDataSource {
     final DataSource dataSource;
 
     RecordingDataSource() {
-        JdbcConnectionPool pool = JdbcConnectionPool.create("jdbc:h2:mem:recorded-" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        DataSource database = ApprovingAgents.database();
         dataSource = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[]{DataSource.class},
                 (proxy, method, args) -> {
-                    Object result = invoke(pool, method, args);
+                    Object result = invoke(database, method, args);
                     return result instanceof Connection connection ? recording(connection) : result;
                 });
     }
