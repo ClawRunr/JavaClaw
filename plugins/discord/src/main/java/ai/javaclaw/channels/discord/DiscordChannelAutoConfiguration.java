@@ -14,7 +14,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
 import java.util.EnumSet;
@@ -27,27 +26,31 @@ public class DiscordChannelAutoConfiguration {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DiscordChannelAutoConfiguration.class);
 
+    /** Always created; it stays idle when the token or allowed user is missing (see {@link DiscordChannel#isConfigured()}). */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "agent.channels.discord", name = {"token", "allowed-user"})
-    public DiscordChannel discordChannel(@Value("${agent.channels.discord.allowed-user}") String allowedUser,
+    public DiscordChannel discordChannel(@Value("${agent.channels.discord.token:}") String token,
+                                         @Value("${agent.channels.discord.allowed-user:}") String allowedUser,
                                          Agent agent,
                                          ChatCommands chatCommands,
                                          ChannelApprovals channelApprovals,
                                          ChannelRegistry channelRegistry) {
-        return new DiscordChannel(allowedUser, agent, chatCommands, channelApprovals, channelRegistry);
+        return new DiscordChannel(token, allowedUser, agent, chatCommands, channelApprovals, channelRegistry);
     }
 
     /**
      * Logs in off the startup thread. JDA checks the token with a blocking call to Discord, so a rejected token
-     * failed startup and no network blocked it. Closing the returned handle shuts JDA down.
+     * failed startup and no network blocked it. Closing the returned handle shuts JDA down. An idle channel
+     * does not log in.
      */
     @Bean
     @ConditionalOnMissingBean(JDA.class)
-    @ConditionalOnProperty(prefix = "agent.channels.discord", name = {"token", "allowed-user"})
-    public AutoCloseable discordConnection(@Value("${agent.channels.discord.token}") String token,
+    public AutoCloseable discordConnection(@Value("${agent.channels.discord.token:}") String token,
                                            DiscordChannel discordChannel,
                                            ChannelRegistry channelRegistry) {
+        if (!discordChannel.isConfigured()) {
+            return () -> {};
+        }
         return connect(() -> JDABuilder.createLight(token,
                         GatewayIntent.GUILD_MESSAGES,
                         GatewayIntent.DIRECT_MESSAGES,

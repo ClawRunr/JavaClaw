@@ -60,10 +60,18 @@ JavaClaw/
 ./gradlew :app:bootRun
 ```
 
-You can also build a docker image and use it as follows (from the cloned repo):
+After a configuration change (onboarding, settings) JavaClaw has to start again to use it. `bootRun`, the launcher scripts and the Docker image set `JAVACLAW_SUPERVISED=true`: JavaClaw then exits with code 75 and is started again with the new configuration. Started any other way (from the IDE, plain `java -jar`) it keeps running and logs that the new settings apply after it is started again. To run the jar, start it through the launcher script, which starts it again on exit code 75 and stops on any other:
+```bash
+./gradlew :app:bootJar
+./javaclaw.sh java -jar app/build/libs/app-1.0.0-SNAPSHOT.jar    # Linux, macOS
+javaclaw.cmd java -jar app\build\libs\app-1.0.0-SNAPSHOT.jar     # Windows
+```
+
+You can also build a docker image and use it as follows (from the cloned repo); `--restart on-failure` starts the container again after a configuration change:
 ```bash
 ./gradlew app:jibDockerBuild
-docker run -it -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v "$(pwd)/workspace:/workspace" jobrunr.io/javaclaw
+docker run -d --name javaclaw --restart on-failure -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v "$(pwd)/workspace:/workspace" jobrunr.io/javaclaw
+docker logs -f javaclaw
 ```
 
 Then open [http://localhost:8080/onboarding](http://localhost:8080/onboarding) to complete the guided onboarding.
@@ -298,6 +306,8 @@ Key properties in `application.yaml`:
 | `jobrunr.dashboard.port` | JobRunr dashboard port (default: `8081`) |
 | `jobrunr.background-job-server.worker-count` | Concurrent job workers (default: `1`) |
 
+In the native executable, `jobrunr.dashboard.enabled` and `jobrunr.background-job-server.enabled` are fixed when it is built; changing them later has no effect.
+
 ### Dynamic Tool Discovery
 
 When enabled, JavaClaw uses Spring AI's "Tool Search Tool" pattern ("tool search") so the model discovers relevant tools at runtime instead of receiving every tool definition up front.
@@ -323,6 +333,23 @@ Flag behavior:
 Notes:
 - Tool search quality depends on `@Tool(description = "...")`. Keep descriptions specific and disambiguating.
 - Tuning: raise `lucene-min-score-threshold` to be stricter; lower it if tools are not found. Adjust `max-results` to control how many tools get surfaced.
+
+### Browser Automation in the Native Executable
+
+The jar brings Playwright's driver with it; the native executable does not. To use browser automation with it, put the driver in a folder once, install Chromium with it, and point `PLAYWRIGHT_DRIVER_DIR` at the folder. Use the Playwright version in `gradle/libs.versions.toml` (here 1.65.1), and the folder for your platform: `mac-arm64`, `mac`, `linux`, `linux-arm64` or `win32_x64`.
+
+```bash
+v=1.65.1; platform=mac-arm64
+mkdir -p ~/.javaclaw/playwright-driver && cd ~/.javaclaw/playwright-driver
+curl -fLO https://repo1.maven.org/maven2/com/microsoft/playwright/driver/$v/driver-$v.jar
+curl -fLO https://repo1.maven.org/maven2/com/microsoft/playwright/driver-bundle/$v/driver-bundle-$v.jar
+unzip -q driver-$v.jar 'driver/package/*' && unzip -q driver-bundle-$v.jar "driver/$platform/*"
+mv driver/package driver/$platform/* . && rm -r driver *.jar
+./node package/cli.js install chromium
+export PLAYWRIGHT_DRIVER_DIR=~/.javaclaw/playwright-driver
+```
+
+On Windows the folder holds `node.exe` instead of `node`; set the variable with `setx PLAYWRIGHT_DRIVER_DIR "%USERPROFILE%\.javaclaw\playwright-driver"`.
 
 ## Running Tests
 

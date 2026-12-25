@@ -144,7 +144,7 @@ Incoming message → ChannelMessageReceivedEvent (channel name, message text)
 
 ## Configuration Management
 
-- **`ConfigurationManager`** (`base/src/main/java/ai/javaclaw/configuration/ConfigurationManager.java`): Updates nested YAML key-value paths in the runtime config file via SnakeYAML. Publishes `ConfigurationChangedEvent` on update, which triggers a full application restart.
+- **`ConfigurationManager`** (`base/src/main/java/ai/javaclaw/configuration/ConfigurationManager.java`): Updates nested YAML key-value paths in the runtime config file via SnakeYAML. Publishes `ConfigurationChangedEvent` on update; `JavaClawApplication` then exits with code 75 (debounced by `RestartDebouncer`), and the launcher (`javaclaw.sh` / `javaclaw.cmd`), `bootRun` or Docker's `--restart on-failure` starts a new process that reads the new configuration.
 - Runtime config file: `app/src/main/resources/application.private.yaml` (gitignored; imported into `application.yaml` via `spring.config.import`; read at startup and mutated by onboarding and the agents UI). `application.yaml` holds static defaults only.
 - Key config paths:
   - `agent.onboarding.completed` — set to `true` after onboarding
@@ -214,6 +214,14 @@ Templates live under `templates/onboarding/`, with plugin steps contributed from
 | **Markdown as State** | Tasks stored as `.md` files — queryable, diffable, human-readable |
 | **Single Agent Instance** | `DefaultAgent` wraps `ChatClient`; all prompts routed through it |
 | **Server-Driven HTML** | htmx + Pebble; progressive enhancement, works without JS |
+
+---
+
+## Native Executable
+
+Built with GraalVM 25 (`GRAALVM_HOME` names it): `./gradlew :app:nativeCompile` writes `app/build/native/nativeCompile/javaclaw`. The builder takes most of the machine's memory unless its heap is capped with `-PnativeImageMaxHeap=12g` (or `ORG_GRADLE_PROJECT_nativeImageMaxHeap=12g`); it needs more than 10 GB, and a cap makes the build slower. What the libraries don't ship for the native image is in `app/src/main/java/ai/javaclaw/NativeRuntimeHints.java`.
+
+Smoke test, from the repository root with Java 25: `java smoke-test/SmokeTest.java <executable or app jar>`. It starts JavaClaw under the launcher in a fresh temporary directory with a fake model server (no API key), checks the web chat, tool approval, a Vaadin page, a scheduled task, web fetch, the restart after a configuration change and tool search, and exits with 1 on any failed check. `--playwright` also checks browser automation (the native executable needs `PLAYWRIGHT_DRIVER_DIR`, see the README). Run it on the jar too, to tell a native problem from a general one.
 
 ---
 

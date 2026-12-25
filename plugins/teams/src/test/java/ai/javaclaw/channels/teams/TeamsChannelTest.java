@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -37,7 +38,15 @@ class TeamsChannelTest {
 
     @BeforeEach
     void setUp() {
-        channel = new TeamsChannel(tokenProvider, httpClient, channelRegistry);
+        channel = new TeamsChannel(true, tokenProvider, httpClient, channelRegistry);
+    }
+
+    @Test
+    void anIdleChannelDoesNotRegister() {
+        TeamsChannel idle = new TeamsChannel(false, tokenProvider, httpClient, channelRegistry);
+
+        assertThat(idle.isConfigured()).isFalse();
+        verify(channelRegistry, never()).registerChannel(idle);
     }
 
     @Test

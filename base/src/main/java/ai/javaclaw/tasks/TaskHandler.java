@@ -9,6 +9,9 @@ import ai.javaclaw.channels.Channel;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.jobrunr.jobs.annotations.Job;
 import org.jobrunr.jobs.context.JobRunrDashboardLogger;
+import org.jobrunr.jobs.lambdas.JobRequest;
+import org.jobrunr.jobs.lambdas.JobRequestHandler;
+import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -18,7 +21,10 @@ import static ai.javaclaw.tasks.Task.Status.completed;
 import static java.util.Optional.ofNullable;
 
 @Component
-public class TaskHandler {
+// Both are read from JSON: the agent's answer, and the job JobRunr stores. The native image needs their record
+// components for that
+@RegisterReflectionForBinding({TaskHandler.TaskResult.class, TaskHandler.ExecuteTask.class})
+public class TaskHandler implements JobRequestHandler<TaskHandler.ExecuteTask> {
 
     private static final Logger LOGGER = new JobRunrDashboardLogger(LoggerFactory.getLogger(TaskHandler.class));
 
@@ -32,6 +38,28 @@ public class TaskHandler {
         this.channelRegistry = channelRegistry;
     }
 
+    /** The job that runs a task. */
+    public record ExecuteTask(String taskId) implements JobRequest {
+
+        @Override
+        public Class<TaskHandler> getJobRequestHandler() {
+            return TaskHandler.class;
+        }
+
+        /** The job's name in the JobRunr dashboard (the {@code %0} of {@link #run}), as for the earlier jobs. */
+        @Override
+        public String toString() {
+            return taskId;
+        }
+    }
+
+    @Override
+    @Job(name = "%0", retries = 3)
+    public void run(ExecuteTask request) {
+        executeTask(request.taskId());
+    }
+
+    /** Also run directly by jobs that were queued before tasks became {@link ExecuteTask} jobs. */
     @Job(name = "%0", retries = 3)
     public void executeTask(String taskId) {
         Task task = taskRepository.getTaskById(taskId);
