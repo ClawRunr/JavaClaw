@@ -8,9 +8,12 @@ import org.jobrunr.storage.sql.SqlStorageProvider;
 import org.jobrunr.storage.sql.common.DatabaseCreator;
 import org.jobrunr.storage.sql.common.SqlStorageProviderFactory;
 import org.jobrunr.storage.sql.common.migrations.SqlMigration;
+import org.springframework.aot.hint.RuntimeHints;
+import org.springframework.aot.hint.RuntimeHintsRegistrar;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.ImportRuntimeHints;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
@@ -29,11 +32,11 @@ import java.util.stream.Stream;
  * {@code resource:/resources}, a URI the GraalVM 25 native image rejects; Spring lists the same scripts in the
  * JVM and in the native image.
  * <p>
- * A workaround until JobRunr can list its migration scripts in a native image (JobRunr 8.6.1, still so in 8.8.2):
- * then remove this class and the migration hints in {@code NativeRuntimeHints}, and let JobRunr's starter create
- * the storage again.
+ * A workaround until JobRunr can list its migration scripts in a native image (still not in 9.1.1): then delete
+ * this class, and JobRunr's starter creates the storage again.
  */
 @Configuration
+@ImportRuntimeHints(JobRunrStorageConfiguration.MigrationHints.class)
 class JobRunrStorageConfiguration {
 
     @Bean(destroyMethod = "close")
@@ -51,6 +54,16 @@ class JobRunrStorageConfiguration {
         }
         storageProvider.setJobMapper(jobMapper);
         return storageProvider;
+    }
+
+    /** JobRunr's own hint includes only the directories one level below {@code org/jobrunr/storage/sql}. */
+    static class MigrationHints implements RuntimeHintsRegistrar {
+
+        @Override
+        public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
+            hints.resources().registerPattern("org/jobrunr/storage/sql/*/migrations");
+            hints.resources().registerPattern("org/jobrunr/storage/sql/*/migrations/*.sql");
+        }
     }
 
     /** Runs JobRunr's migrations, found where JobRunr looks for them: its common ones and its database's own. */

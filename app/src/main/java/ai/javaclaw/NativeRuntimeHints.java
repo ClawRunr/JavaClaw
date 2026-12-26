@@ -35,10 +35,6 @@ class NativeRuntimeHints implements RuntimeHintsRegistrar {
         registerTools(hints, classLoader);
         registerRecords(hints, classLoader);
         registerTemplateValues(hints);
-        // JobRunr's migration scripts, which JobRunrStorageConfiguration lists: JobRunr's own hint includes only
-        // the directories one level below org/jobrunr/storage/sql. Part of that workaround
-        hints.resources().registerPattern("org/jobrunr/storage/sql/*/migrations");
-        hints.resources().registerPattern("org/jobrunr/storage/sql/*/migrations/*.sql");
         // Vaadin finds its routes by scanning vaadin.allowed-packages (ai.javaclaw) at run time, through the class
         // files. In the native image that scan stops at the first class file it cannot read, so it finds no route
         // (and logs a warning for every scan); with JavaClaw's class files included it works as in the JVM
