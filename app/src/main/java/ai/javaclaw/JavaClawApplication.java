@@ -53,9 +53,8 @@ public class JavaClawApplication {
 
         @Autowired
         public JavaClawApplicationMonitor(Environment environment, ConfigurableApplicationContext context,
-                                          // Not a boolean: an environment variable can be set but empty, which means off
-                                          @Value("${" + SUPERVISED + ":false}") String supervised) {
-            this(environment, "true".equalsIgnoreCase(supervised), () -> exitForRestart(context), Duration.ofSeconds(2));
+                                          @Value("${" + SUPERVISED + ":false}") boolean supervised) {
+            this(environment, supervised, () -> exitForRestart(context), Duration.ofSeconds(2));
         }
 
         JavaClawApplicationMonitor(Environment environment, boolean supervised, Runnable exitForRestart, Duration delay) {
