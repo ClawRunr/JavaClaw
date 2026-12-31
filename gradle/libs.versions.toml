@@ -12,7 +12,7 @@ bom-spring-ai = { module = "org.springframework.ai:spring-ai-bom", version.ref =
 bom-spring-modulith = { module = "org.springframework.modulith:spring-modulith-bom", version = "2.2.0" }
 bom-vaadin = { module = "com.vaadin:vaadin-bom", version.ref = "vaadin" }
 vaadin-spring-boot-starter = { module = "com.vaadin:vaadin-spring-boot-starter" }
-spring-ai-agent-utils = { module = "org.springaicommunity:spring-ai-agent-utils", version = "0.9.0" }
+spring-ai-agent-utils = { module = "org.springaicommunity:spring-ai-agent-utils", version = "0.14.0" }
 spring-ai-session-turn-advisor = { module = "org.springaicommunity:spring-ai-session-turn-advisor", version = "0.11.0" }
 spring-ai-lucene = { module = "org.apache.lucene:lucene-core", version = "9.12.3" }
 spring-modulith-starter-test = { module = "org.springframework.modulith:spring-modulith-starter-test" }
