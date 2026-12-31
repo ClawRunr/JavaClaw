@@ -2,7 +2,9 @@ package ai.javaclaw;
 
 import ai.javaclaw.agent.ChatSessions;
 import ai.javaclaw.agent.ConversationKey;
+import ai.javaclaw.llm.ConfiguredDecisionModel;
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.decision.DecisionModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
@@ -24,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 class JavaClawApplicationTests {
 
-    private static final Path WORKSPACE = workspace();
+    static final Path WORKSPACE = workspace();
 
     @DynamicPropertySource
     static void isolate(DynamicPropertyRegistry registry) {
@@ -50,6 +52,12 @@ class JavaClawApplicationTests {
         assertThat(tables(database, "TOOL_GRANT")).isEqualTo(1);
         assertThat(database.queryForList("SELECT \"script\" FROM \"flyway_schema_history\" WHERE \"version\" IS NOT NULL", String.class))
                 .containsExactly("V1__sessions.sql");
+    }
+
+    @Test
+    void hasNoDecisionModelUnlessConfigured() {
+        assertThat(context.getBean(ConfiguredDecisionModel.class).get()).isEmpty();
+        assertThat(context.getBeansOfType(DecisionModel.class)).isEmpty();
     }
 
     private static int tables(JdbcTemplate database, String namePattern) {
