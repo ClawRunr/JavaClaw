@@ -56,6 +56,24 @@ class WhatsAppTest {
         when(cliRunner.run(anyList(), any(Duration.class))).thenReturn(result);
     }
 
+    /** Makes one wacli command return the given result. */
+    private void wacliReturns(List<String> command, CliResult result) throws Exception {
+        when(cliRunner.run(command, TIMEOUT)).thenReturn(result);
+    }
+
+    private void givenLinkedAccount(String jid) throws Exception {
+        wacliReturns(List.of("wacli", "auth", "status", "--json"), new CliResult(0, """
+                {
+                  "success": true,
+                  "data": {
+                    "authenticated": true,
+                    "linked_jid": "%s"
+                  },
+                  "error": null
+                }
+                """.formatted(jid), ""));
+    }
+
     private void givenConnected() {
         when(sync.isRunning()).thenReturn(true);
     }
@@ -120,6 +138,32 @@ class WhatsAppTest {
     }
 
     @Test
+    void allowsSendingToItselfWhenTheChatIsTheLinkedAccount() throws Exception {
+        givenConnected();
+        givenLinkedAccount(CHAT_JID);
+        wacliReturns(List.of("wacli", "send", "text", "--to", CHAT_JID, "--message", "hi there", "--json",
+                "--allow-self"), new CliResult(0, SEND_OUTPUT, ""));
+
+        whatsApp.sendMessage("hi there");
+
+        whatsApp.onIncomingMessage(payload("msg-1", "hi there"));
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void doesNotAllowSendingToItselfWhenTheChatIsSomebodyElse() throws Exception {
+        givenConnected();
+        givenLinkedAccount("999@s.whatsapp.net");
+        wacliReturns(List.of("wacli", "send", "text", "--to", CHAT_JID, "--message", "hi there", "--json"),
+                new CliResult(0, SEND_OUTPUT, ""));
+
+        whatsApp.sendMessage("hi there");
+
+        verify(cliRunner).run(List.of("wacli", "send", "text", "--to", CHAT_JID, "--message", "hi there", "--json"),
+                TIMEOUT);
+    }
+
+    @Test
     void doesNotSendWhenNotConnected() throws Exception {
         whatsApp.sendMessage("hi there");
 
@@ -156,12 +200,46 @@ class WhatsAppTest {
     }
 
     @Test
-    void cannotIgnoreTheEchoWhenWacliReportsNoMessageId() throws Exception {
+    void recognisesTheEchoByItsTextWhenWacliReportsNoMessageId() throws Exception {
         givenConnected();
         wacliReturns(new CliResult(0, "not json at all", ""));
         whatsApp.sendMessage("my reply");
 
-        whatsApp.onIncomingMessage(payload("msg-1", "my reply"));
+        whatsApp.onIncomingMessage(payload("msg-1", "my reply", CHAT_JID, true));
+
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void recognisesTheEchoOfAReplyWhoseSendFailedButStillArrived() throws Exception {
+        givenConnected();
+        wacliReturns(new CliResult(-1, "", "timed out"));
+        whatsApp.sendMessage("my reply");
+
+        whatsApp.onIncomingMessage(payload("msg-1", "my reply", CHAT_JID, true));
+
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void answersYouTypingTheSameTextOnceTheEchoHasArrived() throws Exception {
+        givenConnected();
+        wacliReturns(new CliResult(0, SEND_OUTPUT, ""));
+        whatsApp.sendMessage("yes");
+        whatsApp.onIncomingMessage(payload("msg-1", "yes", CHAT_JID, true));
+
+        whatsApp.onIncomingMessage(payload("msg-2", "yes", CHAT_JID, true));
+
+        assertThat(received).containsExactly(CHAT_JID + ": yes");
+    }
+
+    @Test
+    void answersSomebodyElseSendingBackTheTextOfAReply() throws Exception {
+        givenConnected();
+        wacliReturns(new CliResult(0, SEND_OUTPUT, ""));
+        whatsApp.sendMessage("my reply");
+
+        whatsApp.onIncomingMessage(payload("msg-2", "my reply"));
 
         assertThat(received).containsExactly(CHAT_JID + ": my reply");
     }
@@ -218,6 +296,17 @@ class WhatsAppTest {
     @Test
     void ignoresAMessageWithNoSender() {
         whatsApp.onIncomingMessage(payload("msg-1", "hello", null, false));
+
+        assertThat(received).isEmpty();
+    }
+
+    @Test
+    void ignoresWhatYouTypeInOtherChats() {
+        // You are the sender of everything you type, so the sender alone would let every text to a friend through.
+        whatsApp.onIncomingMessage(new WacliWebhookPayload("999@s.whatsapp.net", "msg-1", CHAT_JID, true,
+                "see you at 6", "Tester", TIMESTAMP));
+        whatsApp.onIncomingMessage(new WacliWebhookPayload("123@g.us", "msg-2", CHAT_JID, true,
+                "who is coming?", "Tester", TIMESTAMP));
 
         assertThat(received).isEmpty();
     }
