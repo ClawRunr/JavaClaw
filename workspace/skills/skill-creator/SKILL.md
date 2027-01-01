@@ -7,7 +7,7 @@ description: Create new skills, modify and improve existing skills for JavaClaw.
 
 A skill for creating and iteratively improving JavaClaw skills.
 
-Skills in JavaClaw live at `workspace/skills/<skill-name>/SKILL.md` and are loaded dynamically by the `SkillsTool` at runtime. The agent picks them up automatically — no restart needed.
+Skills in JavaClaw live at `<workspace>/skills/<skill-name>/SKILL.md` and are loaded dynamically by the `SkillsTool` at runtime. The agent picks them up automatically — no restart needed.
 
 The core loop:
 1. Understand what the skill should do
@@ -37,7 +37,7 @@ Ask about edge cases, expected inputs, success criteria, and any context the age
 
 ### Write the SKILL.md
 
-Create `workspace/skills/<skill-name>/SKILL.md` with:
+Create `<workspace>/skills/<skill-name>/SKILL.md` with:
 
 - **`name`**: kebab-case identifier matching the directory name
 - **`description`**: The primary triggering mechanism. Include _what_ the skill does AND _when_ to use it. The agent decides whether to load a skill based solely on this field — so be specific and make it slightly "pushy". Instead of "Helps with data analysis", write "Helps with data analysis. Use this skill whenever the user asks about datasets, CSV files, charts, or wants to understand or transform data — even if they don't say 'analysis'."
@@ -46,7 +46,7 @@ Create `workspace/skills/<skill-name>/SKILL.md` with:
 #### Anatomy of a skill
 
 ```
-workspace/skills/
+<workspace>/skills/
 └── skill-name/
     └── SKILL.md   ← required; keep under ~300 lines
 ```

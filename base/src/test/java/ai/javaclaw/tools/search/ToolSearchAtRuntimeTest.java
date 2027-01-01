@@ -50,6 +50,7 @@ class ToolSearchAtRuntimeTest {
                 .withUserConfiguration(DynamicToolDiscoveryConfiguration.class)
                 .withPropertyValues("agent.workspace=file:" + workspace + "/", "agent.skills.paths=file:" + workspace + "/skills/")
                 .withBean("mcpHeaderCustomizer", Object.class, Object::new)
+                .withBean("defaultWorkspaceFiles", Object.class, Object::new)
                 .withBean(ChatClientRegistry.class, () -> registry)
                 .withBean(SyncMcpToolCallbackProvider.class, () -> mcpTools)
                 .withBean(SessionService.class, () -> DefaultSessionService.builder()

@@ -50,7 +50,7 @@ import java.util.Set;
  * routing). Built once per context; configuration changes take effect via a full restart.
  */
 @Component
-@DependsOn({"mcpHeaderCustomizer"})
+@DependsOn({"mcpHeaderCustomizer", "defaultWorkspaceFiles"})
 public class MainChatClientProvider {
 
     private static final Logger log = LoggerFactory.getLogger(MainChatClientProvider.class);
@@ -108,6 +108,7 @@ public class MainChatClientProvider {
             ChatClient.Builder builder = registry.builderFor(DEFAULT);
 
             String agentPrompt = readSystemPrompt();
+            String workspacePath = workspace.getFilePath().toAbsolutePath().normalize().toString();
             // One manager for the tool loop and for the allowed calls of a resumed turn, so they run alike
             ToolCallingAdvisor toolCallAdvisor = toolSearchEnabled
                     ? toolSearchAdvisorProvider.getObject()
@@ -118,7 +119,9 @@ public class MainChatClientProvider {
             List<ToolCallback> tools = tools();
 
             builder.defaultAdvisors(new SimpleLoggerAdvisor())
-                    .defaultSystem(p -> p.text(agentPrompt).param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info()))
+                    .defaultSystem(p -> p.text(agentPrompt)
+                            .param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info())
+                            .param("WORKSPACE", workspacePath))
                     .defaultTools(tools.toArray())
                     .defaultAdvisors(toolCallAdvisor)
                     // The turn advisors wrap the tool loop: a call that needs the owner's approval parks
