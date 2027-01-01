@@ -20,6 +20,7 @@ import org.springaicommunity.agent.tools.SmartWebFetchTool;
 import org.springaicommunity.agent.tools.task.TaskTool;
 import org.springaicommunity.agent.tools.task.claude.ClaudeSubagentReferences;
 import org.springaicommunity.agent.tools.task.claude.ClaudeSubagentType;
+import org.springaicommunity.agent.utils.Skills;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
@@ -43,6 +44,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -141,10 +143,7 @@ public class MainChatClientProvider {
     /** Every tool of the main agent: MCP, skills, JavaClaw's own, the subagent dispatch and the plugins'. */
     private List<ToolCallback> tools() throws IOException {
         List<ToolCallback> tools = new ArrayList<>(List.of(mcpToolProvider.getToolCallbacks()));
-        tools.add(SkillsTool.builder()
-                .addSkillsDirectory(skillsDir().toString())
-                .addSkillsResources(skillPaths)
-                .build());
+        skillsTool(skillsDir(), skillPaths).ifPresent(tools::add);
         tools.addAll(List.of(ToolCallbacks.from(
                 JavaClawTaskTool.builder().taskManager(taskManager).build(),
                 CheckListTool.builder().build(),
@@ -159,6 +158,16 @@ public class MainChatClientProvider {
         return tools;
     }
 
+    /** The tool that loads skills, or nothing without any: agent-utils refuses to build it without a skill. */
+    static Optional<ToolCallback> skillsTool(Path skillsDir, List<Resource> skillPaths) {
+        if (Skills.loadDirectory(skillsDir.toString()).isEmpty() && Skills.loadResources(skillPaths).isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(SkillsTool.builder()
+                .addSkillsDirectory(skillsDir.toString())
+                .addSkillsResources(skillPaths)
+                .build());
+    }
 
     /**
      * Builds the agent-utils subagent dispatch tool: a Claude subagent type backed by a per-provider
