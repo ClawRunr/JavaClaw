@@ -110,7 +110,7 @@ public class MainChatClientProvider {
             ChatClient.Builder builder = registry.builderFor(DEFAULT);
 
             String agentPrompt = readSystemPrompt();
-            String workspacePath = workspace.getFilePath().toAbsolutePath().normalize().toString();
+            AgentEnvironment environment = new AgentEnvironment(workspacePath());
             // One manager for the tool loop and for the allowed calls of a resumed turn, so they run alike
             ToolCallingAdvisor toolCallAdvisor = toolSearchEnabled
                     ? toolSearchAdvisorProvider.getObject()
@@ -122,8 +122,7 @@ public class MainChatClientProvider {
 
             builder.defaultAdvisors(new SimpleLoggerAdvisor())
                     .defaultSystem(p -> p.text(agentPrompt)
-                            .param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info())
-                            .param("WORKSPACE", workspacePath))
+                            .param(AgentEnvironment.ENVIRONMENT_INFO_KEY, environment))
                     .defaultTools(tools.toArray())
                     .defaultAdvisors(toolCallAdvisor)
                     // The turn advisors wrap the tool loop: a call that needs the owner's approval parks
@@ -148,7 +147,7 @@ public class MainChatClientProvider {
                 JavaClawTaskTool.builder().taskManager(taskManager).build(),
                 CheckListTool.builder().build(),
                 McpTool.builder().configurationManager(configurationManager).build(),
-                FileSystemTools.builder().build(),
+                fileSystemTools(workspacePath()),
                 SmartWebFetchTool.builder(registry.getOrDefault(DEFAULT)).build())));
         ToolCallback subagentTaskTool = buildSubagentTaskTool();
         if (subagentTaskTool != null) {
@@ -156,6 +155,11 @@ public class MainChatClientProvider {
         }
         autoDiscoveredTools.forEach(plugin -> plugin.tool().ifPresent(tool -> tools.addAll(List.of(ToolCallbacks.from(tool)))));
         return tools;
+    }
+
+    /** The file tools: relative paths are in the workspace, absolute paths can be anywhere. */
+    static FileSystemTools fileSystemTools(Path workspace) {
+        return FileSystemTools.builder().workingDirectory(workspace).build();
     }
 
     /** The tool that loads skills, or nothing without any: agent-utils refuses to build it without a skill. */
@@ -222,6 +226,10 @@ public class MainChatClientProvider {
         }
         return agentMd.getContentAsString(StandardCharsets.UTF_8) + System.lineSeparator()
                 + workspace.createRelative("INFO.md").getContentAsString(StandardCharsets.UTF_8) + System.lineSeparator();
+    }
+
+    private Path workspacePath() throws IOException {
+        return workspace.getFilePath().toAbsolutePath().normalize();
     }
 
     private Path skillsDir() throws IOException {

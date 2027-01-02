@@ -91,7 +91,7 @@ The repository's `workspace/` holds the defaults: `base/build.gradle` packages i
 - `workspace/AGENT.private.md`: System instructions + user-specific information (edited during onboarding step 4; falls back to `AGENT.md`).
 - `workspace/AGENT.md`: Fallback system-instructions file when `AGENT.private.md` is absent.
 - `workspace/AGENT-ORIGINAL.md`: Template / backup of original AGENT.md.
-- `workspace/INFO.md`: Environment context auto-injected into every prompt; `{WORKSPACE}` becomes the workspace's path.
+- `workspace/INFO.md`: Environment context auto-injected into every prompt; `{ENVIRONMENT_INFO}` names the workspace as the working directory (`AgentEnvironment`).
 - `workspace/context/`: Agent memory and context storage (e.g. `jobrunr.md`).
 - `workspace/skills/`: Extensible skill files (`SKILL.md` per skill, loaded dynamically by `SkillsTool`).
 - `workspace/tasks/`: Date-bucketed task files + `recurring/` sub-folder.
@@ -113,7 +113,7 @@ The repository's `workspace/` holds the defaults: `base/build.gradle` packages i
 |---|---|
 | `JavaClawTaskTool` | `createTask`, `scheduleTask`, `scheduleRecurringTask` |
 | `CheckListTool` | Multi-step structured tracking (one `in_progress` at a time) |
-| `FileSystemTools` | Read/write/edit files |
+| `FileSystemTools` | Read/write/edit files; relative paths are in the workspace, absolute paths can be anywhere |
 | `SmartWebFetchTool` | Intelligent web scraping |
 | `SkillsTool` | Loads `SKILL.md` files from `workspace/skills/` |
 | `McpTool` | Runtime MCP server management |
