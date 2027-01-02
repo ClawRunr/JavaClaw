@@ -51,3 +51,12 @@ dependencies {
     // Subagents get agent-utils' web fetch tool, which runs on RestClient (the app has it)
     testRuntimeOnly 'org.springframework:spring-web'
 }
+
+// The default workspace files, which DefaultWorkspaceFiles copies into a new workspace. Only these: the
+// repository's workspace/ can also hold a developer's own files.
+processResources {
+    from(rootProject.file('workspace')) {
+        include 'AGENT.md', 'INFO.md', 'skills/**'
+        into 'workspace'
+    }
+}

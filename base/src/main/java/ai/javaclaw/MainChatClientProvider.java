@@ -20,6 +20,7 @@ import org.springaicommunity.agent.tools.SmartWebFetchTool;
 import org.springaicommunity.agent.tools.task.TaskTool;
 import org.springaicommunity.agent.tools.task.claude.ClaudeSubagentReferences;
 import org.springaicommunity.agent.tools.task.claude.ClaudeSubagentType;
+import org.springaicommunity.agent.utils.Skills;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
@@ -43,6 +44,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -50,7 +52,7 @@ import java.util.Set;
  * routing). Built once per context; configuration changes take effect via a full restart.
  */
 @Component
-@DependsOn({"mcpHeaderCustomizer"})
+@DependsOn({"mcpHeaderCustomizer", "defaultWorkspaceFiles"})
 public class MainChatClientProvider {
 
     private static final Logger log = LoggerFactory.getLogger(MainChatClientProvider.class);
@@ -108,6 +110,7 @@ public class MainChatClientProvider {
             ChatClient.Builder builder = registry.builderFor(DEFAULT);
 
             String agentPrompt = readSystemPrompt();
+            AgentEnvironment environment = new AgentEnvironment(workspacePath());
             // One manager for the tool loop and for the allowed calls of a resumed turn, so they run alike
             ToolCallingAdvisor toolCallAdvisor = toolSearchEnabled
                     ? toolSearchAdvisorProvider.getObject()
@@ -118,7 +121,8 @@ public class MainChatClientProvider {
             List<ToolCallback> tools = tools();
 
             builder.defaultAdvisors(new SimpleLoggerAdvisor())
-                    .defaultSystem(p -> p.text(agentPrompt).param(AgentEnvironment.ENVIRONMENT_INFO_KEY, AgentEnvironment.info()))
+                    .defaultSystem(p -> p.text(agentPrompt)
+                            .param(AgentEnvironment.ENVIRONMENT_INFO_KEY, environment))
                     .defaultTools(tools.toArray())
                     .defaultAdvisors(toolCallAdvisor)
                     // The turn advisors wrap the tool loop: a call that needs the owner's approval parks
@@ -138,15 +142,12 @@ public class MainChatClientProvider {
     /** Every tool of the main agent: MCP, skills, JavaClaw's own, the subagent dispatch and the plugins'. */
     private List<ToolCallback> tools() throws IOException {
         List<ToolCallback> tools = new ArrayList<>(List.of(mcpToolProvider.getToolCallbacks()));
-        tools.add(SkillsTool.builder()
-                .addSkillsDirectory(skillsDir().toString())
-                .addSkillsResources(skillPaths)
-                .build());
+        skillsTool(skillsDir(), skillPaths).ifPresent(tools::add);
         tools.addAll(List.of(ToolCallbacks.from(
                 JavaClawTaskTool.builder().taskManager(taskManager).build(),
                 CheckListTool.builder().build(),
                 McpTool.builder().configurationManager(configurationManager).build(),
-                FileSystemTools.builder().build(),
+                fileSystemTools(workspacePath()),
                 SmartWebFetchTool.builder(registry.getOrDefault(DEFAULT)).build())));
         ToolCallback subagentTaskTool = buildSubagentTaskTool();
         if (subagentTaskTool != null) {
@@ -156,6 +157,21 @@ public class MainChatClientProvider {
         return tools;
     }
 
+    /** The file tools: relative paths are in the workspace, absolute paths can be anywhere. */
+    static FileSystemTools fileSystemTools(Path workspace) {
+        return FileSystemTools.builder().workingDirectory(workspace).build();
+    }
+
+    /** The tool that loads skills, or nothing without any: agent-utils refuses to build it without a skill. */
+    static Optional<ToolCallback> skillsTool(Path skillsDir, List<Resource> skillPaths) {
+        if (Skills.loadDirectory(skillsDir.toString()).isEmpty() && Skills.loadResources(skillPaths).isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(SkillsTool.builder()
+                .addSkillsDirectory(skillsDir.toString())
+                .addSkillsResources(skillPaths)
+                .build());
+    }
 
     /**
      * Builds the agent-utils subagent dispatch tool: a Claude subagent type backed by a per-provider
@@ -210,6 +226,10 @@ public class MainChatClientProvider {
         }
         return agentMd.getContentAsString(StandardCharsets.UTF_8) + System.lineSeparator()
                 + workspace.createRelative("INFO.md").getContentAsString(StandardCharsets.UTF_8) + System.lineSeparator();
+    }
+
+    private Path workspacePath() throws IOException {
+        return workspace.getFilePath().toAbsolutePath().normalize();
     }
 
     private Path skillsDir() throws IOException {

@@ -2,11 +2,11 @@ spring:
   application:
     name: JavaClaw
   config:
-    # The file ConfigurationManager writes, read again when JavaClaw starts after a change.
-    import: optional:file:./app/src/main/resources/application.private.yaml
+    # The user's settings: the file ConfigurationManager writes, read again when JavaClaw starts after a change.
+    import: optional:file:${javaclaw.home}/application.yaml
   datasource:
     # Spring closes the database after JobRunr and the pool have stopped; H2 would close it as soon as the JVM exits.
-    url: jdbc:h2:file:./workspace/app;DB_CLOSE_ON_EXIT=FALSE
+    url: jdbc:h2:file:${javaclaw.home}/data/app;DB_CLOSE_ON_EXIT=FALSE
   ai:
     model:
       chat: unknown
@@ -32,7 +32,7 @@ pebble:
 agent:
   onboarding:
     completed: false
-  workspace: file:./workspace/
+  workspace: file:${javaclaw.home}/workspace/
   skills:
     paths: classpath:/META-INF/skills
   # Every other tool asks the owner first in the web chat, and is denied where nobody can be asked
@@ -59,6 +59,8 @@ jobrunr:
     enabled: true
     port: 8081
 javaclaw:
+  # Everything JavaClaw stores; the environment variable JAVACLAW_HOME sets it.
+  home: ${user.home}/.javaclaw
   tools:
     dynamic-discovery:
       # Tool search is off until Spring AI fixes tool search with session memory: the model calls tools it saw in

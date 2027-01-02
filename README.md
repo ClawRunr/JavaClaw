@@ -70,9 +70,11 @@ javaclaw.cmd java -jar app\build\libs\app-1.0.0-SNAPSHOT.jar     # Windows
 You can also build a docker image and use it as follows (from the cloned repo); `--restart on-failure` starts the container again after a configuration change:
 ```bash
 ./gradlew app:jibDockerBuild
-docker run -d --name javaclaw --restart on-failure -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v "$(pwd)/workspace:/workspace" jobrunr.io/javaclaw
+docker run -d --name javaclaw --restart on-failure -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 -v javaclaw:/javaclaw jobrunr.io/javaclaw
 docker logs -f javaclaw
 ```
+
+The container's home directory (see [Home Directory](#home-directory)) is `/javaclaw`, here kept in the volume `javaclaw`.
 
 Then open [http://localhost:8080/onboarding](http://localhost:8080/onboarding) to complete the guided onboarding.
 
@@ -84,16 +86,51 @@ The JobRunr dashboard (8081) listens on all network interfaces (JobRunr cannot b
 1. **Welcome** — Introduction screen
 2. **Provider** — Choose Ollama, OpenAI, Anthropic, or Claude subscription
 3. **Credentials** — Enter your API key and model name
-4. **Agent Prompt** — Customize `workspace/AGENT.md` with your personal info (name, email, role, etc.)
+4. **Agent Prompt** — Customize the agent's instructions (`AGENT.md`) with your personal info (name, email, role, etc.)
 5. **MCP Servers** — Optionally configure Model Context Protocol servers
 6. **Channel/Tool Plugins** — Optional steps such as Telegram, Discord, and other plugin-provided setup
 7. **Complete** — Review and save your configuration
 
-Configuration is persisted to `app/src/main/resources/application.yaml` and takes effect immediately.
+Configuration is saved in `application.yaml` in the home directory and applies after JavaClaw has started again.
+
+## Home Directory
+
+JavaClaw keeps everything it stores in one directory: `~/.javaclaw`, or the one the environment variable `JAVACLAW_HOME` names.
+
+`JAVACLAW_HOME` must be an absolute path, or `.` for the current directory.
+
+| Path | Purpose |
+|---|---|
+| `application.yaml` | Your settings, written by the onboarding and the settings pages |
+| `workspace/` | The agent's workspace, see below |
+| `data/app.mv.db` | The database: chats, tool permissions and background jobs |
+
+On the first start, when `workspace/` does not exist yet, JavaClaw creates it with the default `AGENT.md`, `INFO.md` and skills. After that it leaves the folder alone.
+
+### Moving Data From a Repository Folder
+
+Earlier versions kept the data in the folder they ran in. To move it once, stop JavaClaw and run this in that folder:
+
+```bash
+mkdir -p ~/.javaclaw/data
+mv app/src/main/resources/application.private.yaml ~/.javaclaw/application.yaml
+mv workspace/app.mv.db ~/.javaclaw/data/
+cp -R workspace ~/.javaclaw/
+```
+
+Scheduled and recurring tasks still point at their files in the old folder, so schedule them again.
+
+To keep working in the repository folder instead, start JavaClaw there with `JAVACLAW_HOME=.`, after moving the settings and the database once (the workspace stays where it is):
+
+```bash
+mkdir -p data
+mv app/src/main/resources/application.private.yaml application.yaml
+mv workspace/app.mv.db data/
+```
 
 ## Workspace
 
-The `workspace/` directory is the agent's home:
+The `workspace/` directory in the home directory is the agent's:
 
 | Path | Purpose |
 |---|---|
@@ -294,11 +331,11 @@ JobRunr's job dashboard is available at [http://localhost:8081](http://localhost
 
 ## Configuration
 
-Key properties in `application.yaml`:
+Key properties, which you can set in `application.yaml` in the [home directory](#home-directory):
 
 | Property | Description |
 |---|---|
-| `agent.workspace` | Path to the workspace root (default: `file:./workspace/`) |
+| `agent.workspace` | Path to the workspace root (default: `workspace/` in the home directory) |
 | `agent.onboarding.completed` | Set to `true` after onboarding is done |
 | `agent.skills.paths` | Classpath resource roots to scan for skills (e.g. `classpath:/META-INF/skills`) |
 | `spring.ai.model.chat` | Active LLM provider/model |

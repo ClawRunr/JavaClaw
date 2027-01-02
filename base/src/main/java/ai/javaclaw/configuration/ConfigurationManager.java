@@ -1,7 +1,7 @@
 package ai.javaclaw.configuration;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
@@ -16,15 +16,18 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Reads and writes the user's settings, {@code application.yaml} in JavaClaw's home directory.
+ */
 @Component
 public class ConfigurationManager {
 
     private final Path configPath;
     private final ApplicationEventPublisher eventPublisher;
 
-    public ConfigurationManager(Environment environment, ApplicationEventPublisher eventPublisher) {
+    public ConfigurationManager(@Value("${javaclaw.home}") String home, ApplicationEventPublisher eventPublisher) {
         this.eventPublisher = eventPublisher;
-        this.configPath = resolveConfigPath(environment.getProperty("spring.config.location"));
+        this.configPath = Path.of(home, "application.yaml");
     }
 
     public void updateProperty(String key, Object value) throws IOException {
@@ -95,21 +98,6 @@ public class ConfigurationManager {
 
     public Path getConfigPath() {
         return configPath;
-    }
-
-    private Path resolveConfigPath(String location) {
-        if (location == null || location.isBlank()) {
-            return Path.of("app", "src", "main", "resources", "application.private.yaml");
-        }
-
-        String candidate = location.split(",")[0].trim().replace("file:", "");
-        Path path = Path.of(candidate);
-
-        if (Files.isDirectory(path) || candidate.endsWith("/")) {
-            return path.resolve("application.private.yaml");
-        }
-
-        return path;
     }
 
     @SuppressWarnings("unchecked")

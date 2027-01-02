@@ -32,7 +32,7 @@ public class SubagentStore {
 
     private final Resource workspace;
 
-    public SubagentStore(@Value("${agent.workspace:file:./workspace/}") Resource workspace) {
+    public SubagentStore(@Value("${agent.workspace}") Resource workspace) {
         this.workspace = workspace;
     }
 

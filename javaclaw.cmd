@@ -4,6 +4,8 @@ rem change. Any other exit code stops the loop and is passed on.
 rem
 rem Usage: javaclaw.cmd <command that starts JavaClaw> [arguments]
 rem   e.g. javaclaw.cmd java -jar app\build\libs\app-1.0.0-SNAPSHOT.jar
+rem
+rem JavaClaw keeps its data in .javaclaw in your user folder; set JAVACLAW_HOME to use another directory.
 if "%~1"=="" (
     echo Usage: %~nx0 ^<command that starts JavaClaw^> [arguments] 1>&2
     exit /b 64

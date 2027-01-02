@@ -4,6 +4,8 @@
 #
 # Usage: ./javaclaw.sh <command that starts JavaClaw> [arguments]
 #   e.g. ./javaclaw.sh java -jar app/build/libs/app-1.0.0-SNAPSHOT.jar
+#
+# JavaClaw keeps its data in ~/.javaclaw; set JAVACLAW_HOME to use another directory.
 if [ "$#" -eq 0 ]; then
     echo "Usage: $0 <command that starts JavaClaw> [arguments]" >&2
     exit 64

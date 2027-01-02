@@ -77,17 +77,25 @@ User/Agent → TaskManager.create()
 - **`RecurringTaskHandler`** (`base/.../tasks/RecurringTaskHandler.java`): JobRunr worker spawning normal tasks from recurring templates on cron schedule.
 - **`TaskNotFoundException`** (`base/.../tasks/TaskNotFoundException.java`): Thrown when a task file cannot be found or read by its ID.
 
+### Home Directory
+`JAVACLAW_HOME` (property `javaclaw.home` in `application.yaml`, default `~/.javaclaw`) holds everything JavaClaw stores, and is read at runtime:
+- `application.yaml`: the user's settings, written by `ConfigurationManager`.
+- `workspace/`: `agent.workspace`, see below.
+- `data/app.mv.db`: The one H2 database (`spring.datasource.url`), used by JobRunr, the chat sessions and the tool grants. JobRunr migrates its own tables; the rest is ours: Flyway runs the migrations in `base/src/main/resources/db/migration/` at startup, before JobRunr, and every change is a new `V<n>__*.sql` (never edit an existing one).
+  When upgrading Spring AI, compare its `org/springframework/ai/session/jdbc/schema-h2.sql` with ours and add a migration if it changed.
+
+The tests and the ahead-of-time processing run with their own `JAVACLAW_HOME` (`app/build.gradle`), so a developer's settings cannot get into them.
+
 ### Workspace
+The repository's `workspace/` holds the defaults: `base/build.gradle` packages its `AGENT.md`, `INFO.md` and `skills/`, and `DefaultWorkspaceFiles` copies them on the first start, when the workspace does not exist yet. Paths below are in the home directory.
 - `workspace/AGENT.private.md`: System instructions + user-specific information (edited during onboarding step 4; falls back to `AGENT.md`).
 - `workspace/AGENT.md`: Fallback system-instructions file when `AGENT.private.md` is absent.
 - `workspace/AGENT-ORIGINAL.md`: Template / backup of original AGENT.md.
-- `workspace/INFO.md`: Environment context auto-injected into every prompt.
+- `workspace/INFO.md`: Environment context auto-injected into every prompt; `{ENVIRONMENT_INFO}` names the workspace as the working directory (`AgentEnvironment`).
 - `workspace/context/`: Agent memory and context storage (e.g. `jobrunr.md`).
 - `workspace/skills/`: Extensible skill files (`SKILL.md` per skill, loaded dynamically by `SkillsTool`).
 - `workspace/tasks/`: Date-bucketed task files + `recurring/` sub-folder.
 - `workspace/agents/`: Subagent definition files (`<name>.md`) — see "Agents (Subagents)" below.
-- `workspace/app.mv.db`: The one H2 database (`spring.datasource.url`), used by JobRunr, the chat sessions and the tool grants. JobRunr migrates its own tables; the rest is ours: Flyway runs the migrations in `base/src/main/resources/db/migration/` at startup, before JobRunr, and every change is a new `V<n>__*.sql` (never edit an existing one).
-  When upgrading Spring AI, compare its `org/springframework/ai/session/jdbc/schema-h2.sql` with ours and add a migration if it changed.
 
 ---
 
@@ -105,7 +113,7 @@ User/Agent → TaskManager.create()
 |---|---|
 | `JavaClawTaskTool` | `createTask`, `scheduleTask`, `scheduleRecurringTask` |
 | `CheckListTool` | Multi-step structured tracking (one `in_progress` at a time) |
-| `FileSystemTools` | Read/write/edit files |
+| `FileSystemTools` | Read/write/edit files; relative paths are in the workspace, absolute paths can be anywhere |
 | `SmartWebFetchTool` | Intelligent web scraping |
 | `SkillsTool` | Loads `SKILL.md` files from `workspace/skills/` |
 | `McpTool` | Runtime MCP server management |
@@ -145,10 +153,10 @@ Incoming message → ChannelMessageReceivedEvent (channel name, message text)
 ## Configuration Management
 
 - **`ConfigurationManager`** (`base/src/main/java/ai/javaclaw/configuration/ConfigurationManager.java`): Updates nested YAML key-value paths in the runtime config file via SnakeYAML. Publishes `ConfigurationChangedEvent` on update; `JavaClawApplication` then exits with code 75 (debounced by `RestartDebouncer`), and the launcher (`javaclaw.sh` / `javaclaw.cmd`), `bootRun` or Docker's `--restart on-failure` starts a new process that reads the new configuration.
-- Runtime config file: `app/src/main/resources/application.private.yaml` (gitignored; imported into `application.yaml` via `spring.config.import`; read at startup and mutated by onboarding and the agents UI). `application.yaml` holds static defaults only.
+- Runtime config file: `<home>/application.yaml` (imported into `application.yaml` via `spring.config.import`; read at startup and mutated by onboarding and the agents UI). `application.yaml` holds static defaults only.
 - Key config paths:
   - `agent.onboarding.completed` — set to `true` after onboarding
-  - `agent.workspace` — path to workspace root (`file:./workspace/`)
+  - `agent.workspace` — path to workspace root (`<home>/workspace/`)
   - `agent.llm.providers.<name>.*` — `provider`, `base-url`, `api-key`, `model` per named provider (the `default` entry drives the main agent)
   - `jobrunr.background-job-server.worker-count: 1`
   - `jobrunr.dashboard.port: 8081`
@@ -160,7 +168,7 @@ Incoming message → ChannelMessageReceivedEvent (channel name, message text)
 The main assistant can delegate to subagents. Each subagent is defined by two pieces:
 
 - **Instructions**: a Markdown file `workspace/agents/<name>.md` with `name`, `description`, and `model` frontmatter plus a Markdown body (the subagent's instructions).
-- **Provider config**: a named `agent.llm.providers.<name>` entry in `application.private.yaml` (`provider`, `base-url`, `api-key`, `model`). The subagent's `model:` frontmatter is the routing value — its own provider-entry name.
+- **Provider config**: a named `agent.llm.providers.<name>` entry in `<home>/application.yaml` (`provider`, `base-url`, `api-key`, `model`). The subagent's `model:` frontmatter is the routing value — its own provider-entry name.
 
 **`SubagentStore`** (`base/.../llm/SubagentStore.java`) reads/writes the Markdown files. `MainChatClientProvider` wires a subagent-dispatch `TaskTool` backed by a per-provider `ChatClient.Builder` map keyed by provider name.
 
@@ -221,7 +229,7 @@ Templates live under `templates/onboarding/`, with plugin steps contributed from
 
 Built with GraalVM 25 (`GRAALVM_HOME` names it): `./gradlew :app:nativeCompile` writes `app/build/native/nativeCompile/javaclaw`. The builder takes most of the machine's memory unless its heap is capped with `-PnativeImageMaxHeap=12g` (or `ORG_GRADLE_PROJECT_nativeImageMaxHeap=12g`); it needs more than 10 GB, and a cap makes the build slower. What the libraries don't ship for the native image is in `app/src/main/java/ai/javaclaw/NativeRuntimeHints.java`, for Netty's macOS DNS library in `base/src/main/java/ai/javaclaw/NettyMacOsDnsHints.java`, and for JobRunr's migrations in `base/src/main/java/ai/javaclaw/tasks/JobRunrStorageConfiguration.java`.
 
-Smoke test, from the repository root with Java 25: `java smoke-test/SmokeTest.java <executable or app jar>`. It starts JavaClaw under the launcher in a fresh temporary directory with a fake model server (no API key), checks the web chat, tool approval, a Vaadin page, a scheduled task, web fetch, the restart after a configuration change and tool search, and exits with 1 on any failed check. `--playwright` also checks browser automation (the native executable needs `PLAYWRIGHT_DRIVER_DIR`, see the README). Run it on the jar too, to tell a native problem from a general one.
+Smoke test, from the repository root with Java 25: `java smoke-test/SmokeTest.java <executable or app jar>`. It starts JavaClaw under the launcher in a fresh temporary directory, with a fresh `JAVACLAW_HOME` and a fake model server (no API key), checks the home directory, the web chat, tool approval, a Vaadin page, a scheduled task, web fetch, the restart after a configuration change and tool search, and exits with 1 on any failed check. `--playwright` also checks browser automation (the native executable needs `PLAYWRIGHT_DRIVER_DIR`, see the README). Run it on the jar too, to tell a native problem from a general one.
 
 ---
 
@@ -231,4 +239,4 @@ Smoke test, from the repository root with Java 25: `java smoke-test/SmokeTest.ja
 - `plugins/discord/src/test/` — `DiscordChannelTest`, `DiscordOnboardingProviderTest`: authorized Discord flow + onboarding config handling.
 - `plugins/telegram/src/test/` — `TelegramChannelTest`: unauthorized user rejection, authorized message flow (mocked).
 - `providers/claude-code/src/test/` — `ClaudeCodeChatModelIntegrationTest`: the real `claude` CLI against a fake loopback upstream (no credentials or inference; skipped without `claude`); `RelayPayloadsTest`: cache-hygiene transforms ported from the Hermes admission tests; `ClaudeCodeRequestTest`, `SseCaptureTest`, `ClaudeCodeCliTest`, `ClaudeCodeModelsTest`.
-- `app/src/test/` — `OnboardingControllerTest`: session-based workflow; `AgentPageControllerTest`: agents page fragment + validation behavior; `JavaClawApplicationTests`: full Spring context load with Testcontainers; `ToolApprovalBrowserTest`: Allow/Deny, Always allow/deny, reload and tabs in headless Chromium; `ToolPermissionsViewBrowserTest`: the Vaadin Tool permissions page in headless Chromium.
+- `app/src/test/` — `OnboardingControllerTest`: session-based workflow; `AgentPageControllerTest`: agents page fragment + validation behavior; `JavaClawApplicationTests`: full Spring context load in an empty home; `JavaClawHomeTest`: the paths under a given home and the default workspace files; `ToolApprovalBrowserTest`: Allow/Deny, Always allow/deny, reload and tabs in headless Chromium; `ToolPermissionsViewBrowserTest`: the Vaadin Tool permissions page in headless Chromium.

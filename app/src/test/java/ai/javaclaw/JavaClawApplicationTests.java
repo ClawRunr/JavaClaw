@@ -19,17 +19,16 @@ import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Starts the whole application on a new workspace, whose database does not exist yet.
+ * Starts the whole application on a new, empty home directory.
  */
 @SpringBootTest
 class JavaClawApplicationTests {
 
-    private static final Path WORKSPACE = workspace();
+    private static final Path HOME = newHome();
 
     @DynamicPropertySource
     static void isolate(DynamicPropertyRegistry registry) {
-        registry.add("agent.workspace", () -> WORKSPACE.toUri().toString());
-        registry.add("spring.datasource.url", () -> "jdbc:h2:file:" + WORKSPACE.resolve("app"));
+        registry.add("javaclaw.home", HOME::toString);
         registry.add("jobrunr.dashboard.enabled", () -> "false");
     }
 
@@ -38,10 +37,11 @@ class JavaClawApplicationTests {
 
     /** Flyway refuses a database that already has tables, so this only starts if it runs before JobRunr. */
     @Test
-    void startsOnAnEmptyWorkspaceWithEverythingInOneDatabase() {
+    void startsInAnEmptyHomeWithEverythingInOneDatabase() {
         assertThat(context.getBean(ChatSessions.class).list(ConversationKey.web())).isEmpty();
         assertThat(context.getBean(ChatSessions.class).otherConversations(ConversationKey.web())).isEmpty();
-        assertThat(WORKSPACE.resolve("app.mv.db")).isRegularFile();
+        assertThat(HOME.resolve("data/app.mv.db")).isRegularFile();
+        assertThat(HOME.resolve("workspace/AGENT.md")).isRegularFile();
 
         assertThat(context.getBeansOfType(DataSource.class)).hasSize(1);
         JdbcTemplate database = new JdbcTemplate(context.getBean(DataSource.class));
@@ -57,21 +57,9 @@ class JavaClawApplicationTests {
                 Integer.class, namePattern);
     }
 
-    private static Path workspace() {
+    private static Path newHome() {
         try {
-            Path workspace = Files.createTempDirectory("javaclaw-workspace");
-            Files.writeString(workspace.resolve("AGENT.md"), "You are a test assistant.");
-            Files.writeString(workspace.resolve("INFO.md"), "");
-            // The skills tool refuses to start without at least one skill
-            Path skill = Files.createDirectories(workspace.resolve("skills/greeting"));
-            Files.writeString(skill.resolve("SKILL.md"), """
-                    ---
-                    name: greeting
-                    description: Greets the user.
-                    ---
-                    Say hello.
-                    """);
-            return workspace;
+            return Files.createTempDirectory("javaclaw-home");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

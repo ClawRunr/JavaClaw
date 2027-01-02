@@ -76,6 +76,14 @@ configurations.testCompileClasspath {
     shouldResolveConsistentlyWith(configurations.testRuntimeClasspath)
 }
 
+// The tests and Spring's ahead-of-time processing load application.yaml: keep the developer's own settings in
+// ~/.javaclaw out of them, and out of the native executable.
+[Test, org.springframework.boot.gradle.tasks.aot.AbstractAot].each { type ->
+    tasks.withType(type).configureEach {
+        environment 'JAVACLAW_HOME', layout.buildDirectory.dir('javaclaw-home').get().asFile.path
+    }
+}
+
 bootRun {
     workingDir = rootProject.projectDir
     // After a configuration change the app exits with 75 (JavaClawApplication.RESTART_EXIT_CODE): start it
@@ -101,18 +109,8 @@ jib {
         // Listen on all interfaces inside the container, or the published port can't reach the app.
         // JAVACLAW_SUPERVISED: run with a restart policy (docker run --restart on-failure), which starts the
         // container again when JavaClaw exits with 75 after a configuration change.
-        environment = [SERVER_ADDRESS: '0.0.0.0', JAVACLAW_SUPERVISED: 'true']
-    }
-    extraDirectories {
-        paths {
-            path {
-                from = rootProject.file('workspace')
-                into = '/workspace'
-            }
-            permissions = [
-                    '/workspace': '755'
-            ]
-        }
+        environment = [SERVER_ADDRESS: '0.0.0.0', JAVACLAW_SUPERVISED: 'true', JAVACLAW_HOME: '/javaclaw']
+        volumes = ['/javaclaw']
     }
 }
 

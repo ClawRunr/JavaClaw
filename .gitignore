@@ -59,6 +59,9 @@ pnpmfile.js
 /ui/src/main/bundles/
 
 mcp/*
+# JavaClaw's data when it runs with JAVACLAW_HOME=.
+/application.yaml
+/data/
 workspace/
 !workspace/INFO.md
 !workspace/AGENT-ORIGINAL.md

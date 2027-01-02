@@ -39,7 +39,7 @@ import java.util.stream.Stream;
  * </pre>
  *
  * Run it from the repository root with Java 25. It starts JavaClaw under the launcher (javaclaw.sh, or
- * javaclaw.cmd on Windows) in a fresh temporary directory, with a copy of the workspace's AGENT.md and INFO.md,
+ * javaclaw.cmd on Windows) in a fresh temporary directory, with a fresh JAVACLAW_HOME that holds only the settings,
  * and with a fake OpenAI-compatible model server instead of a real provider, so it needs no API key. Every check
  * prints PASS or FAIL; any failure ends with exit code 1, the log of JavaClaw and the directory it ran in.
  * <p>
@@ -59,6 +59,7 @@ public class SmokeTest {
 
     static int port;
     static Path dir;
+    static Path home;
     static Path log;
     static final List<String> failures = new ArrayList<>();
 
@@ -82,6 +83,7 @@ public class SmokeTest {
         String pageUrl = "http://127.0.0.1:" + page.getAddress().getPort() + "/";
         port = freePort();
         dir = Files.createTempDirectory("javaclaw-smoke-");
+        home = dir.resolve("the home"); // with a space, as home directories can have
         log = dir.resolve("javaclaw.log");
         prepare(model.getAddress().getPort(), playwright);
 
@@ -93,8 +95,10 @@ public class SmokeTest {
         }
         command.addAll(List.of(target.toString(), "--server.port=" + port, "--jobrunr.dashboard.port=" + freePort()));
         System.out.println("Starting " + target + " in " + dir);
-        Process javaclaw = new ProcessBuilder(command).directory(dir.toFile())
-                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        ProcessBuilder builder = new ProcessBuilder(command).directory(dir.toFile())
+                .redirectErrorStream(true).redirectOutput(log.toFile());
+        builder.environment().put("JAVACLAW_HOME", home.toString());
+        Process javaclaw = builder.start();
         try {
             if (!check("JavaClaw starts and /chat answers 200", () -> {
                 waitForChat(javaclaw);
@@ -102,6 +106,17 @@ public class SmokeTest {
             })) {
                 return; // the other checks need it running
             }
+            check("the first start fills JAVACLAW_HOME and writes nowhere else", () -> {
+                for (String file : List.of("workspace/AGENT.md", "workspace/INFO.md",
+                        "workspace/skills/skill-creator/SKILL.md", "data/app.mv.db")) {
+                    expect(Files.isRegularFile(home.resolve(file)), file + " is missing");
+                }
+                try (Stream<Path> files = Files.list(dir)) {
+                    List<Path> others = files.filter(file -> !file.equals(home) && !file.equals(log)).toList();
+                    expect(others.isEmpty(), "found " + others);
+                }
+                return "";
+            });
             check("a chat message gets an answer", () -> {
                 String answer = chat("hello smoke", false).text;
                 expect(answer.contains("Echo: hello smoke"), "answer was: " + answer);
@@ -147,12 +162,14 @@ public class SmokeTest {
             });
             check("a configuration change exits with 75 and the launcher starts JavaClaw again", () -> {
                 // Tool search hides the other tools from the model, so it is only turned on for the restart
-                Files.writeString(dir.resolve(Path.of("app", "src", "main", "resources", "application.private.yaml")), """
+                Files.writeString(home.resolve("application.yaml"), """
                         javaclaw:
                           tools:
                             dynamic-discovery:
                               enabled: true
                         """, StandardOpenOption.APPEND);
+                Path agentMd = home.resolve(Path.of("workspace", "AGENT.md"));
+                Files.writeString(agentMd, "You are the smoke test's assistant.");
                 HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(uri("/settings/agents"))
                         .header("Content-Type", "application/x-www-form-urlencoded")
                         .POST(HttpRequest.BodyPublishers.ofString(
@@ -166,6 +183,7 @@ public class SmokeTest {
                     Thread.sleep(500);
                 }
                 waitForChat(javaclaw);
+                expect(Files.readString(agentMd).equals("You are the smoke test's assistant."), "the restart overwrote AGENT.md");
                 return "";
             });
             check("tool search finds a tool", () -> {
@@ -217,20 +235,8 @@ public class SmokeTest {
     }
 
     static void prepare(int modelPort, boolean playwright) throws IOException {
-        Path workspace = Files.createDirectories(dir.resolve("workspace"));
-        for (String file : List.of("AGENT.md", "INFO.md")) {
-            Files.copy(Path.of("workspace", file), workspace.resolve(file));
-        }
-        // JavaClaw needs at least one skill
-        try (Stream<Path> skills = Files.walk(Path.of("workspace", "skills"))) {
-            for (Path source : skills.toList()) {
-                Path copy = workspace.resolve(Path.of("workspace").relativize(source).toString());
-                if (Files.isDirectory(source)) Files.createDirectories(copy);
-                else Files.copy(source, copy);
-            }
-        }
-        Path config = Files.createDirectories(dir.resolve(Path.of("app", "src", "main", "resources")));
-        Files.writeString(config.resolve("application.private.yaml"), """
+        Files.createDirectories(home);
+        Files.writeString(home.resolve("application.yaml"), """
                 agent:
                   onboarding:
                     completed: true
@@ -262,7 +268,7 @@ public class SmokeTest {
     }
 
     static String taskStatus(String name) throws IOException {
-        Path tasks = dir.resolve(Path.of("workspace", "tasks"));
+        Path tasks = home.resolve(Path.of("workspace", "tasks"));
         if (!Files.isDirectory(tasks)) return "missing";
         try (Stream<Path> files = Files.walk(tasks)) {
             for (Path file : files.filter(f -> f.getFileName().toString().endsWith(name + ".md")).toList()) {
