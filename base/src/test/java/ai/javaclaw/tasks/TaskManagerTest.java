@@ -8,7 +8,7 @@ import ai.javaclaw.tasks.Task.Status;
 import ai.javaclaw.tasks.TaskHandler.TaskResult;
 import org.jobrunr.configuration.JobRunr;
 import org.jobrunr.jobs.states.StateName;
-import org.jobrunr.scheduling.JobScheduler;
+import org.jobrunr.configuration.JobRunrConfiguration.JobRunrConfigurationResult;
 import org.jobrunr.server.JobActivator;
 import org.jobrunr.server.JobActivatorShutdownException;
 import org.jobrunr.storage.InMemoryStorageProvider;
@@ -51,14 +51,13 @@ class TaskManagerTest {
     @BeforeEach
     void setUp() {
         storageProvider = new InMemoryStorageProvider();
-        JobScheduler jobScheduler = JobRunr.configure()
+        JobRunrConfigurationResult jobRunr = JobRunr.configure()
                 .useStorageProvider(storageProvider)
                 .useJobActivator(getJobActivator())
                 .useBackgroundJobServer(usingStandardBackgroundJobServerConfiguration().andPollInterval(Duration.ofMillis(200)))
-                .initialize()
-                .getJobScheduler();
+                .initialize();
 
-        taskManager = new TaskManager(jobScheduler, storageProvider, taskRepositoryMock);
+        taskManager = new TaskManager(jobRunr.getJobRequestScheduler(), storageProvider, taskRepositoryMock);
     }
 
     @AfterEach

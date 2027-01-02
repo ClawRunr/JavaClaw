@@ -9,7 +9,6 @@ import ai.javaclaw.channels.ChannelApprovals;
 import ai.javaclaw.channels.ChannelRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -20,7 +19,6 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
 @RestController
-@ConditionalOnProperty(prefix = "agent.channels.teams", name = "enabled", havingValue = "true")
 public class TeamsWebhookController {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TeamsWebhookController.class);
@@ -59,6 +57,10 @@ public class TeamsWebhookController {
     @PostMapping("/api/teams/webhook")
     public ResponseEntity<Void> webhook(@RequestHeader(value = "Authorization", required = false) String authHeader,
                                         @RequestBody(required = false) TeamsActivityPayload activity) {
+        // Not found while the channel is idle, as when the controller did not exist without the setting
+        if (!channel.isConfigured()) {
+            return ResponseEntity.notFound().build();
+        }
         // The token is bound to the activity's serviceUrl, so a request without a body cannot be authorized
         if (!isRequestAuthorized(authHeader, activity == null ? null : activity.serviceUrl())) {
             return ResponseEntity.status(401).build();

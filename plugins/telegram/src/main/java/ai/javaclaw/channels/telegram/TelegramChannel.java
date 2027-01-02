@@ -71,7 +71,18 @@ public class TelegramChannel implements Channel, SpringLongPollingBot, LongPolli
         this.chatCommands = chatCommands;
         this.channelApprovals = channelApprovals;
         this.channelRegistry = channelRegistry;
-        channelRegistry.registerChannel(this);
+        if (isConfigured()) {
+            channelRegistry.registerChannel(this);
+        }
+    }
+
+    /**
+     * Whether the bot token and the allowed username are set. Without them the channel stays idle: it is
+     * not registered and does not poll. Decided at runtime, so a native image built without them can still
+     * use Telegram.
+     */
+    public boolean isConfigured() {
+        return botToken != null && !botToken.isBlank() && allowedUsername != null && !allowedUsername.isBlank();
     }
 
     @Override

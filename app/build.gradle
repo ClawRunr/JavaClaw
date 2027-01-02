@@ -2,6 +2,8 @@ plugins {
     id 'java-library'
     id 'org.springframework.boot'
     alias(libs.plugins.jib)
+    // GraalVM native image: Spring Boot adds processAot and nativeCompile when this plugin is applied.
+    alias(libs.plugins.graalvm.native)
 }
 
 dependencies {
@@ -76,6 +78,16 @@ configurations.testCompileClasspath {
 
 bootRun {
     workingDir = rootProject.projectDir
+    // After a configuration change the app exits with 75 (JavaClawApplication.RESTART_EXIT_CODE): start it
+    // again, as the launcher scripts do, and stop on any other exit code.
+    ignoreExitValue = true
+    environment 'JAVACLAW_SUPERVISED', 'true'
+    doLast { task ->
+        while (task.executionResult.get().exitValue == 75) {
+            task.exec()
+        }
+        task.executionResult.get().assertNormalExitValue()
+    }
 }
 
 jib {
@@ -87,7 +99,9 @@ jib {
     }
     container {
         // Listen on all interfaces inside the container, or the published port can't reach the app.
-        environment = [SERVER_ADDRESS: '0.0.0.0']
+        // JAVACLAW_SUPERVISED: run with a restart policy (docker run --restart on-failure), which starts the
+        // container again when JavaClaw exits with 75 after a configuration change.
+        environment = [SERVER_ADDRESS: '0.0.0.0', JAVACLAW_SUPERVISED: 'true']
     }
     extraDirectories {
         paths {
@@ -98,6 +112,27 @@ jib {
             permissions = [
                     '/workspace': '755'
             ]
+        }
+    }
+}
+
+graalvmNative {
+    // Use the GraalVM that GRAALVM_HOME or JAVA_HOME names, not a Gradle toolchain.
+    toolchainDetection = false
+    binaries {
+        main {
+            imageName = 'javaclaw'
+            // Spring Boot 4.2 does not set the main class for the native binary.
+            mainClass = 'ai.javaclaw.JavaClawApplication'
+            // app applies java-library, for which the plugin builds a shared library by default.
+            sharedLibrary = false
+            buildArgs.add('-H:+ReportExceptionStackTraces')
+            // The builder takes most of the machine's memory unless capped, e.g. -PnativeImageMaxHeap=12g
+            // (it needs more than 10 GB, and a cap makes the build slower).
+            def maxHeap = providers.gradleProperty('nativeImageMaxHeap')
+            if (maxHeap.present) {
+                buildArgs.add("-J-Xmx${maxHeap.get()}")
+            }
         }
     }
 }

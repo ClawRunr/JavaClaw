@@ -10,6 +10,8 @@ import org.springframework.http.ResponseEntity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class WhatsAppWebhookControllerTest {
@@ -23,9 +25,14 @@ class WhatsAppWebhookControllerTest {
     @Mock
     private WhatsApp whatsApp;
 
+    @Mock
+    private WhatsAppChannel channel;
+
     @Test
     void handsTheMessageToWhatsApp() {
-        ResponseEntity<Void> response = new WhatsAppWebhookController(whatsApp).webhook(PAYLOAD);
+        when(channel.isConfigured()).thenReturn(true);
+
+        ResponseEntity<Void> response = new WhatsAppWebhookController(whatsApp, channel).webhook(PAYLOAD);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(whatsApp, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).onIncomingMessage(PAYLOAD);
@@ -33,9 +40,19 @@ class WhatsAppWebhookControllerTest {
 
     @Test
     void acceptsAnEmptyBody() {
-        ResponseEntity<Void> response = new WhatsAppWebhookController(whatsApp).webhook(null);
+        when(channel.isConfigured()).thenReturn(true);
+
+        ResponseEntity<Void> response = new WhatsAppWebhookController(whatsApp, channel).webhook(null);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(whatsApp, timeout(WAIT_FOR_BACKGROUND_WORK_MILLIS)).onIncomingMessage(null);
+    }
+
+    @Test
+    void isNotFoundWhileTheChannelIsIdle() {
+        ResponseEntity<Void> response = new WhatsAppWebhookController(whatsApp, channel).webhook(PAYLOAD);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        verifyNoInteractions(whatsApp);
     }
 }

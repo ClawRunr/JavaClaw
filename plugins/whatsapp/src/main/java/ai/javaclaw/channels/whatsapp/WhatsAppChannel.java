@@ -24,6 +24,7 @@ public class WhatsAppChannel implements Channel {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(WhatsAppChannel.class);
 
+    private final boolean enabled;
     private final WhatsApp whatsApp;
     private final ChannelRegistry channelRegistry;
     private final Agent agent;
@@ -36,8 +37,9 @@ public class WhatsAppChannel implements Channel {
     /** Approval requests go out as plain text, within WhatsApp's message limit. */
     private static final ChannelApprovals.Format REQUEST_FORMAT = ChannelApprovals.Format.plain(4000);
 
-    public WhatsAppChannel(WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent, ChatCommands chatCommands,
+    public WhatsAppChannel(boolean enabled, WhatsApp whatsApp, ChannelRegistry channelRegistry, Agent agent, ChatCommands chatCommands,
                            ChannelApprovals channelApprovals) {
+        this.enabled = enabled;
         this.whatsApp = whatsApp;
         this.channelRegistry = channelRegistry;
         this.agent = agent;
@@ -50,9 +52,18 @@ public class WhatsAppChannel implements Channel {
         return CHANNEL_ID;
     }
 
+    /**
+     * Whether WhatsApp is enabled in the settings. Otherwise the channel stays idle: wacli is not started,
+     * the channel is not registered and the webhook is not served. Decided at runtime, so a native image
+     * built without it can still use WhatsApp.
+     */
+    public boolean isConfigured() {
+        return enabled;
+    }
+
     @PostConstruct
     public void start() {
-        if (!whatsApp.start()) {
+        if (!enabled || !whatsApp.start()) {
             return;
         }
         whatsApp.registerMessageReceiver(this::onMessage);
@@ -62,6 +73,9 @@ public class WhatsAppChannel implements Channel {
 
     @PreDestroy
     public void stop() {
+        if (!enabled) {
+            return;
+        }
         whatsApp.stop();
         channelRegistry.unregisterChannel(this);
     }

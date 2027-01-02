@@ -1,46 +1,37 @@
 package ai.javaclaw.tools.playwright;
 
 import ai.javaclaw.tools.AutoDiscoveredTool;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
-@ExtendWith(MockitoExtension.class)
 class PlaywrightAutoConfigurationTests {
 
+    private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(PlaywrightAutoConfiguration.class));
+
     @Test
-    void playwrightBeanIsCreatedWhenEnabledPropertyIsTrue() {
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(PlaywrightAutoConfiguration.class))
+    void playwrightToolIsOfferedWhenEnabled() {
+        contextRunner
                 .withPropertyValues("agent.tools.playwright.enabled=true")
-                .run(context -> {
-                    assertThat(context).hasSingleBean(AutoDiscoveredTool.class);
-                    Map<String, AutoDiscoveredTool> autoDiscoveredTools = context.getBeansOfType(AutoDiscoveredTool.class);
-                    Assertions.assertThat(autoDiscoveredTools)
-                            .hasSize(1)
-                            .containsKey("autoDiscoveredPlaywrightBrowserTool");
-                });
+                .run(context -> assertThat(context.getBean("autoDiscoveredPlaywrightBrowserTool", AutoDiscoveredTool.class).tool())
+                        .containsInstanceOf(PlaywrightBrowserTool.class));
     }
 
     @Test
-    void playwrightBeanIsAbsentWhenEnabledPropertyIsMissing() {
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(PlaywrightAutoConfiguration.class))
-                .run(context -> assertThat(context).doesNotHaveBean(AutoDiscoveredTool.class));
+    void playwrightToolIsNotOfferedWhenEnabledIsMissing() {
+        contextRunner
+                .run(context -> assertThat(context.getBean("autoDiscoveredPlaywrightBrowserTool", AutoDiscoveredTool.class).tool())
+                        .isEmpty());
     }
 
     @Test
-    void playwrightBeanIsAbsentWhenEnabledPropertyIsFalse() {
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(PlaywrightAutoConfiguration.class))
+    void playwrightToolIsNotOfferedWhenDisabled() {
+        contextRunner
                 .withPropertyValues("agent.tools.playwright.enabled=false")
-                .run(context -> assertThat(context).doesNotHaveBean(AutoDiscoveredTool.class));
+                .run(context -> assertThat(context.getBean("autoDiscoveredPlaywrightBrowserTool", AutoDiscoveredTool.class).tool())
+                        .isEmpty());
     }
 }
